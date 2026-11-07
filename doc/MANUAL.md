@@ -1258,6 +1258,158 @@ PRINT PEEK(50000)
 
 See also: `PEEK`
 
+### DPEEK
+
+*Also:* `DPOKE`
+
+```
+DPEEK(address)
+DPOKE address, value
+```
+
+DPEEK reads a 16-bit word (low byte first, as the Z80 stores it) and DPOKE writes one. Same cost as a single PEEK or POKE, so use them instead of two byte accesses for tables of words and for pointers.
+
+Example:
+
+```basic
+DPOKE 50000, &H1234
+PRINT DPEEK(50000)
+PRINT PEEK(50000); PEEK(50001)
+```
+
+See also: `PEEK`, `POKE`, `MEMCOPY`
+
+### MEMFILL
+
+*Also:* `MEMCOPY`
+
+```
+MEMFILL address, count, value
+MEMCOPY source, destination, count
+```
+
+MEMFILL sets count bytes to value. MEMCOPY copies count bytes from source to destination and works also when the two areas overlap (it copies backwards when needed). A count of 0 does nothing. Both are compiled inline, with LDIR/LDDR, so they are as fast as hand-written assembly; the addresses must be in RAM. For the video memory see VFILL and VCOPY.
+
+Example:
+
+```basic
+MEMFILL 50000, 100, 7
+MEMCOPY 50000, 50050, 100
+PRINT PEEK(50099)
+```
+
+See also: `POKE`, `DPOKE`, `VFILL`, `VCOPY`
+
+### SHL
+
+*Also:* `SHR`
+
+```
+value SHL count
+value SHR count
+```
+
+Shifts the 16-bit value left (SHL, same as multiplying by 2^count) or right (SHR, logical shift: the high bits are filled with zeros, so -1 SHR 1 is 32767). A count of 16 or more gives 0. Precedence: below + and - and above the comparisons, as in C: a SHL 2 + 1 means a SHL (2 + 1). Use parentheses when in doubt.
+
+Example:
+
+```basic
+PRINT 1 SHL 4
+PRINT 255 SHR 4
+x = 3
+PRINT (x SHL 2) + 1
+```
+
+See also: `OPERATORS`, `AND`, `MOD`
+
+### STRING$
+
+*Also:* `SPACE$`
+
+```
+STRING$(count, character)
+SPACE$(count)
+```
+
+STRING$ builds a string of count equal characters; the character is a code (42) or a string (its first character is used). SPACE$ is the same with spaces. The count is clipped to 0-255; 0 gives the empty string.
+
+Example:
+
+```basic
+PRINT STRING$(10, 45)
+PRINT STRING$(5, "*"); SPACE$(3); "|"
+```
+
+See also: `CHR$`, `LEFT$`, `LEN`
+
+### HEX$
+
+```
+HEX$(n)
+```
+
+Hexadecimal text of a 16-bit value, in capitals and without leading zeros: HEX$(255) is "FF", HEX$(0) is "0", HEX$(-1) is "FFFF".
+
+Example:
+
+```basic
+PRINT HEX$(255)
+PRINT HEX$(&H1A2)
+PRINT HEX$(-1)
+```
+
+See also: `STR$`, `VAL`
+
+### INSTR
+
+```
+INSTR(string, searched)
+INSTR(start, string, searched)
+```
+
+Position (1 = first character) of the first occurrence of the searched string, starting at the given position (default 1); 0 if it is not found. The comparison is case sensitive. An empty searched string gives the start position, if it is inside the string.
+
+Example:
+
+```basic
+s$ = "hello world"
+PRINT INSTR(s$, "o")
+PRINT INSTR(6, s$, "o")
+PRINT INSTR(s$, "xyz")
+```
+
+See also: `MID$`, `LEFT$`, `LEN`
+
+### ON INTERVAL
+
+*Also:* `INTERVAL`
+
+```
+ON INTERVAL frames CALL sub
+ON INTERVAL frames ISR sub
+INTERVAL ON
+INTERVAL OFF
+```
+
+Runs a SUB (without parameters) every given number of video frames (50 or 60 per second). Nothing runs until INTERVAL ON, and INTERVAL OFF stops it. Two flavours. CALL: the SUB is run between statements, at the end of every loop (FOR/NEXT, WHILE/WEND, DO/LOOP, backward GOTO) and while SLEEP waits; it is safe, it can use everything, but it is as late as the loop that polls it (a long statement delays it) and it never runs inside a long loop-free block. The ON INTERVAL statement must come in the source before the loops that should poll it (and, in a cartridge made of several files, each file needs its own ON INTERVAL). The handler is never started while it is already running. ISR (cartridges and BIN, not .COM): the SUB is run by the interrupt itself, exactly every n frames whatever the program is doing, with all the registers saved, so it is the way to play music. Rules for an ISR SUB: it must be in segment 0 of a cartridge; use OUT 160/161 for the sound chip, never SOUND, PLAY or BEEP; do not touch the screen or the VDP (VPOKE, VFILL, PRINT, sprites...) if the main program does; do not call routines that use the BIOS (INKEY$, STICK, STRIG, text input and output); plain arithmetic, arrays, PEEK/POKE, OUT and the SHARED variables are fine; keep it short, the interrupt has about 1/60 s. Only one handler exists: a new ON INTERVAL replaces the previous one. The interrupt hook is restored when the program ends.
+
+Example:
+
+```basic
+c = 0
+SUB tick
+  SHARED c
+  c = c + 1
+END SUB
+ON INTERVAL 10 CALL tick
+INTERVAL ON
+SLEEP 100
+INTERVAL OFF
+PRINT c
+```
+
+See also: `SLEEP`, `TIMER`, `OUT`, `SUB`
+
 ### SLEEP
 
 ```
@@ -2357,11 +2509,11 @@ See also: `DEBUG`
 
 ### Limits
 
-- Source: about 12.5 KB per file (15 KB for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.
+- Source: about 13.5 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.
 - 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (8 parameters each); 24 nested blocks.
 - Names significant to 11 characters; strings of 255 characters; integers from -32768 to 32767.
 - In OPTION NUMBERED about 590 lines; three files open at the same time.
 
 ## Keyword index
 
-`'` `?` `ABS` `AND` `ASC` `BASE` `BEEP` `BIN` `BLOAD` `BREAK` `BSAVE` `CALL` `CASE` `CHR$` `CIRCLE` `CLOSE` `CLS` `COLLISION` `COLOR` `COM` `CONST` `COPY` `CVI` `DATA` `DATAWIN` `DECLARE` `DIM` `DO` `DOS` `DRAW` `ELSE` `ELSEIF` `END` `END FUNCTION` `END IF` `END SELECT` `END SUB` `EOF` `EXIT` `FIELD` `FOR` `FUNCTION` `GET` `GOSUB` `GOTO` `IF` `INCBIN` `INKEY$` `INP` `INPUT` `KILL` `LABELS` `LEFT$` `LEN` `LET` `LINE` `LINE INPUT` `LINENUMBERS` `LOCATE` `LOF` `LOOP` `LSET` `MALLOC` `MAP FILE` `MAPPERSEGS` `MFREE` `MGET` `MID$` `MIXED` `MKI$` `MOD` `MPUT` `MREAD` `MWRITE` `NAMES` `NEXT` `NOT` `NUMBERED` `OPEN` `OPERATORS` `OPT BREAK` `OPT DEBUG` `OPT LABELS` `OPT MAP` `OPTION` `OPTION BREAK` `OPTION DEBUG` `OPTION LABELS` `OPTION MAP` `OPTION MIXED` `OPTION NUMBERED` `OPTION TARGET` `OR` `OUT` `PAINT` `PALETTE` `PEEK` `PLAY` `POINT` `POKE` `PRESET` `PRINT` `PSET` `PUT` `PUT SPRITE` `RANDOMIZE` `READ` `REM` `RESTORE` `RETURN` `RIGHT$` `RND` `RSET` `SCREEN` `SEGMENT` `SELECT` `SELECT CASE` `SET` `SET PAGE` `SET SCROLL` `SETBANK` `SGN` `SHARED` `SLEEP` `SOUND` `SPRITE` `STEP` `STICK` `STOP` `STR$` `STRIG` `SUB` `TARGET` `THEN` `TIMER` `TO` `TYPES` `UBOUND` `UNTIL` `VAL` `VARIABLES` `VARPTR` `VBANK` `VCOPY` `VDP` `VFILL` `VIEW` `VPEEK` `VPOKE` `VREAD$` `VWRITE` `WEND` `WHILE` `WINDOW` `WRITE` `XOR`
+`'` `?` `ABS` `AND` `ASC` `BASE` `BEEP` `BIN` `BLOAD` `BREAK` `BSAVE` `CALL` `CASE` `CHR$` `CIRCLE` `CLOSE` `CLS` `COLLISION` `COLOR` `COM` `CONST` `COPY` `CVI` `DATA` `DATAWIN` `DECLARE` `DIM` `DO` `DOS` `DPEEK` `DPOKE` `DRAW` `ELSE` `ELSEIF` `END` `END FUNCTION` `END IF` `END SELECT` `END SUB` `EOF` `EXIT` `FIELD` `FOR` `FUNCTION` `GET` `GOSUB` `GOTO` `HEX$` `IF` `INCBIN` `INKEY$` `INP` `INPUT` `INSTR` `INTERVAL` `KILL` `LABELS` `LEFT$` `LEN` `LET` `LINE` `LINE INPUT` `LINENUMBERS` `LOCATE` `LOF` `LOOP` `LSET` `MALLOC` `MAP FILE` `MAPPERSEGS` `MEMCOPY` `MEMFILL` `MFREE` `MGET` `MID$` `MIXED` `MKI$` `MOD` `MPUT` `MREAD` `MWRITE` `NAMES` `NEXT` `NOT` `NUMBERED` `ON INTERVAL` `OPEN` `OPERATORS` `OPT BREAK` `OPT DEBUG` `OPT LABELS` `OPT MAP` `OPTION` `OPTION BREAK` `OPTION DEBUG` `OPTION LABELS` `OPTION MAP` `OPTION MIXED` `OPTION NUMBERED` `OPTION TARGET` `OR` `OUT` `PAINT` `PALETTE` `PEEK` `PLAY` `POINT` `POKE` `PRESET` `PRINT` `PSET` `PUT` `PUT SPRITE` `RANDOMIZE` `READ` `REM` `RESTORE` `RETURN` `RIGHT$` `RND` `RSET` `SCREEN` `SEGMENT` `SELECT` `SELECT CASE` `SET` `SET PAGE` `SET SCROLL` `SETBANK` `SGN` `SHARED` `SHL` `SHR` `SLEEP` `SOUND` `SPACE$` `SPRITE` `STEP` `STICK` `STOP` `STR$` `STRIG` `STRING$` `SUB` `TARGET` `THEN` `TIMER` `TO` `TYPES` `UBOUND` `UNTIL` `VAL` `VARIABLES` `VARPTR` `VBANK` `VCOPY` `VDP` `VFILL` `VIEW` `VPEEK` `VPOKE` `VREAD$` `VWRITE` `WEND` `WHILE` `WINDOW` `WRITE` `XOR`

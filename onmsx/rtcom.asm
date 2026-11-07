@@ -177,6 +177,20 @@ rt_target: db 0
         db "N"
         ENDIF
         ASSERT $ == RT_STAMP+RT_STAMPLEN
+        ASSERT $ == RT_STRING
+        jp rt_string
+        ASSERT $ == RT_HEX
+        jp rt_hex
+        ASSERT $ == RT_INSTR
+        jp rt_instr
+        ASSERT $ == RT_ONINT
+        jp rt_onint
+        ASSERT $ == RT_ONISR
+        jp rt_onisr
+        ASSERT $ == RT_INTEN
+        jp rt_inten
+        ASSERT $ == RT_POLL
+        jp rt_poll
 
 rt_bios:
         ld iy,(EXPTBL-1)
@@ -420,6 +434,7 @@ rt_launch: db 0                 ; command line at startup: empty = launched from
         ENDIF
 
 rt_end:
+        call rt_intoff
         call files_close_all
         xor a                   ; no sprite events when returning to the editor
         ld (0FC6Dh),a
@@ -464,7 +479,8 @@ rt_end:
         pop ix
         ld c,0
         jp 5
-.ide:   call rt_keyup           ; the key must not repeat in the editor being reloaded
+.ide:   call rt_intoff
+        call rt_keyup           ; the key must not repeat in the editor being reloaded
         call rt_cdhome          ; DOS 2: the editor is reloaded from the tools directory
         ld hl,rt_name           ; command line for the editor: " NAME.BAS"
         ld de,0082h
@@ -993,6 +1009,144 @@ rt_chr: ld e,l
         dec hl
         ret
 
+rt_string:                  ; DE = count (0-255, clipped), HL = character code -> string
+        ld a,d
+        or a
+        jr z,.k
+        bit 7,d
+        ld e,0
+        jr nz,.k
+        ld e,255
+.k:     ld a,e
+        or a
+        jr nz,.go
+        ld hl,rt_empty
+        ret
+.go:    ld c,l
+        call rt_alloc           ; keeps BC and DE
+        push hl
+        ld b,e
+        inc hl
+.f:     ld (hl),c
+        inc hl
+        djnz .f
+        pop hl
+        ret
+
+rt_hex:                     ; HL = integer -> string of hexadecimal digits (no leading zeros)
+        ld a,h
+        or l
+        jr nz,.nz
+        ld a,1
+        call rt_alloc
+        inc hl
+        ld (hl),'0'
+        dec hl
+        ret
+.nz:    ld c,4
+        ld a,h
+        and 0F0h
+        jr nz,.len
+        dec c
+        ld a,h
+        and 0Fh
+        jr nz,.len
+        dec c
+        ld a,l
+        and 0F0h
+        jr nz,.len
+        dec c
+.len:   ld a,c
+        push hl
+        call rt_alloc           ; HL = new string
+        ex (sp),hl              ; HL = value, (sp) = string
+        pop de
+        push de
+        ld a,e
+        add a,c
+        ld e,a
+        jr nc,.n
+        inc d
+.n:     ld b,c                  ; DE = address of the last digit
+.l:     ld a,l
+        and 0Fh
+        add a,'0'
+        cp '9'+1
+        jr c,.d
+        add a,7
+.d:     ld (de),a
+        dec de
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        srl h
+        rr l
+        djnz .l
+        pop hl
+        ret
+
+rt_instr:                   ; HL = searched string, DE = string, BC = start position (1 = first) -> position or 0
+        bit 7,b
+        jr z,.p
+        ld bc,1
+.p:     ld a,b
+        or a
+        jr nz,.nf
+        ld a,c
+        or a
+        jr nz,.q
+        ld c,1
+.q:     ld a,(hl)
+        or a
+        jr z,.empty
+        ld b,a
+        ld (ISCR+1),a
+        ld a,(de)
+        sub b
+        jr c,.nf
+        inc a
+        ld (ISCR),a             ; last position worth trying
+        cp c
+        jr c,.nf
+.try:   push hl
+        push de
+        ld a,e
+        add a,c
+        ld e,a
+        jr nc,.k1
+        inc d
+.k1:    inc hl
+        ld a,(ISCR+1)
+        ld b,a
+.cmp:   ld a,(de)
+        cp (hl)
+        jr nz,.no
+        inc de
+        inc hl
+        djnz .cmp
+        pop de
+        pop hl
+        ld h,0
+        ld l,c
+        ret
+.no:    pop de
+        pop hl
+        inc c
+        ld a,(ISCR)
+        cp c
+        jr nc,.try
+.nf:    ld hl,0
+        ret
+.empty: ld a,(de)
+        cp c
+        jr c,.nf
+        ld h,0
+        ld l,c
+        ret
+
 rt_str:                     ; HL = intero -> stringa (spazio/segno + cifre)
         ld c,' '
         bit 7,h
@@ -1201,6 +1355,7 @@ rt_wait:                    ; HL = frame da attendere
 .w:     ld a,(JIFFY)
         cp b
         jr z,.w
+        call rt_poll
         dec hl
         jr .l
 
@@ -1220,6 +1375,7 @@ rt_datawin: ld hl,0
         INCLUDE "rtwin.asm"
         INCLUDE "rtvram.asm"
         INCLUDE "rtsnd.asm"
+        INCLUDE "rtint.asm"
         INCLUDE "rtmap.asm"
         IFDEF DBGRT
         INCLUDE "rtdbg.asm"

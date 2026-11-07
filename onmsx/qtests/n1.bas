@@ -1,0 +1,26 @@
+' SHL, SHR, DPEEK, DPOKE, MEMFILL, MEMCOPY
+PRINT 1 SHL 4; 255 SHR 4; 1 SHL 15; -1 SHR 1
+x = 3
+PRINT x SHL 2 + 1
+PRINT 1 + 2 SHL 1
+n = 0 : PRINT 7 SHL n
+n = 20 : PRINT 7 SHL n; 7 SHR n
+PRINT (1 SHL 3) = 8
+DIM a(7)
+p = VARPTR(a(0))
+DPOKE p, &H1234
+PRINT DPEEK(p); PEEK(p); PEEK(p + 1); a(0)
+MEMFILL p, 16, 0
+MEMFILL p, 8, 7
+PRINT a(0); a(3); a(4)
+MEMFILL p, 0, 5
+PRINT a(0)
+FOR i = 0 TO 7 : a(i) = i + 1 : NEXT i
+MEMCOPY p, p + 2, 12
+FOR i = 0 TO 7 : PRINT a(i); : NEXT i
+PRINT
+MEMCOPY p + 2, p, 6
+FOR i = 0 TO 7 : PRINT a(i); : NEXT i
+PRINT
+MEMCOPY p, p, 0
+PRINT a(0)

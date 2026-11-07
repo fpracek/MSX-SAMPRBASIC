@@ -4,7 +4,7 @@
 ; Single pass, direct emission; HL = accumulator, left operand on the stack.
 ; Input: command line " NAME.SPB"  ->  writes NAME.COM and starts it.
 ; Error: reloads the editor with " NAME.SPB E<line> <code>".
-; Memory: code 0100h-3EFFh, tables 3F00h-4EFFh, source 4F00h-7FFFh,
+; Memory: code 0100h-3EFFh (COM/BIN: tables 3C00h-4ADFh, source 4AE0h-7FFFh; cartridges: source from 4100h),
 ;          output 8000h-BEFFh (virtual addresses from 0100h: virt = physical - 7F00h).
 ; =====================================================================
         INCLUDE "rtabi.inc"
@@ -18,18 +18,18 @@ F_BWR   equ 26h
 F_BRD   equ 27h
 
         IFDEF ROMMODE
-SRC     equ 4400h               ; the cartridge compiler has no OPTION NUMBERED: the tables live in high RAM
-SRCMAX  equ 347Eh               ; the tail of the source area (7880h-7FFFh) holds the tables of the SUBs (FUNT, FARTAB...)
+SRC     equ 4100h               ; the cartridge compiler has no OPTION NUMBERED: the tables live in high RAM
+SRCMAX  equ 377Eh               ; the tail of the source area (7880h-7FFFh) holds the tables of the SUBs (FUNT, FARTAB...)
         ELSE
         IFDEF BINMODE
-SRC     equ 4F00h
+SRC     equ 4AE0h
         ELSE
-SRC     equ 4F00h
+SRC     equ 4AE0h
         ENDIF
         IFDEF BINMODE
-SRCMAX  equ 30FEh
+SRCMAX  equ 351Eh
         ELSE
-SRCMAX  equ 30FEh
+SRCMAX  equ 351Eh
         ENDIF
         ENDIF
 OUT0    equ 8000h
@@ -66,9 +66,9 @@ LDR     equ 0C000h
 LABT    equ 0CA00h
         ELSE
         IFDEF BINMODE
-LABT    equ 3F00h
+LABT    equ 3C00h
         ELSE
-LABT    equ 3F00h
+LABT    equ 3C00h
         ENDIF
 ;              ; labels: 96 x 20 bytes
         ENDIF
@@ -78,9 +78,9 @@ MAXLAB  equ 96
 VART    equ 0D180h
         ELSE
         IFDEF BINMODE
-VART    equ 4680h
+VART    equ 4380h
         ELSE
-VART    equ 4680h
+VART    equ 4380h
         ENDIF
 ;               ; variables/arrays: 100 x 16 bytes
         ENDIF
@@ -90,9 +90,9 @@ MAXVAR  equ 100
 BLKS    equ 0D7C0h
         ELSE
         IFDEF BINMODE
-BLKS    equ 4CC0h
+BLKS    equ 49C0h
         ELSE
-BLKS    equ 4CC0h
+BLKS    equ 49C0h
         ENDIF
 ;               ; block stack: 24 x 10 bytes
         ENDIF
@@ -169,9 +169,9 @@ SEGT    equ 4B40h
         ENDIF
 ;               ; segment of each SUB/FUNCTION (index in the record)
         IFDEF BINMODE
-FCBSV   equ 4E68h
+FCBSV   equ 4AB0h
         ELSE
-FCBSV   equ 4E68h
+FCBSV   equ 4AB0h
         ENDIF
 ;               ; copy of the output FCB during INCBIN
         IFDEF BINMODE
@@ -327,6 +327,15 @@ K_BSAVE equ 83
 K_FIELD equ 84
 K_LSET equ 85
 K_RSET equ 86
+K_SHL  equ 87
+K_SHR  equ 88
+K_DPOKE equ 89
+K_MEMFILL equ 90
+K_MEMCOPY equ 91
+K_ON    equ 92
+K_INTERVAL equ 93
+ovchain equ ST+62               ; w  fixup chain of the jump over the ON INTERVAL thunk
+ipoll   equ ST+230              ; b  ON INTERVAL CALL seen: loop ends poll the handler
 
 B_IF    equ 1
 B_FOR   equ 2
@@ -351,6 +360,10 @@ E_TYPE  equ 14
 E_MEM   equ 15
 E_RT    equ 16
 
+        MACRO EMCALL a
+        call emit_rt
+        dw a
+        ENDM
         MACRO EM1 a
         call emit_i
         db 1,a
@@ -381,6 +394,7 @@ E_RT    equ 16
         call emit_brk
         ENDIF
         ENDIF
+        call emit_poll
         ENDM
         MACRO ERR n
         ld a,n
@@ -394,6 +408,7 @@ start:
         ld sp,hl
         xor a
         ld (mfred),a
+        ld (ipoll),a
         call d2_detect
         call cd_proj            ; DOS 2: work in the project directory
         call getname
@@ -672,10 +687,7 @@ mf_setname:                     ; A = number -> 3 digits in fname+5..7
 
 mf_have:                        ; B = number: Z if NAMEnnn.SPB or NAMEnnn.BIN exists (mfkind = 1 / 2); the output FCB is preserved; fname keeps that number
         push bc
-        ld hl,fcb
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         pop bc
         push bc
         ld a,b
@@ -707,9 +719,7 @@ mf_have:                        ; B = number: Z if NAMEnnn.SPB or NAMEnnn.BIN ex
         jr .nf
         ENDIF
 .ok:    ld (mfkind),a
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
 .nf:    ld hl,FCBSV
         ld de,fcb
         ld bc,37
@@ -773,10 +783,7 @@ mf_init:                        ; multi-file project if the name is XXXXX000 and
 
 mf_load:                        ; A = number: reads NAMEnnn into SRC (the ROM's FCB is preserved)
         push af
-        ld hl,fcb
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         pop af
         call mf_setname
         call read_source
@@ -785,9 +792,7 @@ mf_load:                        ; A = number: reads NAMEnnn into SRC (the ROM's 
         ld de,fcb
         ld bc,37
         ldir
-        ld de,OUT0              ; read_source left the DMA on the source: the ROM writes start from OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ret
 
 mf_prescan:                     ; SUB/FUNCTION signatures of all files (segment = file number)
@@ -818,10 +823,7 @@ mf_prescan:                     ; SUB/FUNCTION signatures of all files (segment 
 
 mf_loadbin:                     ; A = number: reads NAMEnnn.BIN as the content of the current segment (already compiled)
         push af
-        ld hl,fcb
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         pop af
         call mf_setname
         ld hl,fname
@@ -840,9 +842,7 @@ mf_loadbin:                     ; A = number: reads NAMEnnn.BIN as the content o
         ld (tline),hl
         ERR E_READ
 .o:     call fcb_rec1
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         call segsz              ; DE = segment size
         ld h,d
         ld l,e
@@ -850,16 +850,12 @@ mf_loadbin:                     ; A = number: reads NAMEnnn.BIN as the content o
         ld c,F_BRD
         call BDOS
         ld (tmpv),hl
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         ld hl,FCBSV
         ld de,fcb
         ld bc,37
         ldir
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ld hl,(tmpv)
         ld de,OUT0
         add hl,de
@@ -992,17 +988,14 @@ read_source:
         ERR E_READ
 .o:     call fcb_rec1
         ld de,SRC
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld de,fcb
         ld hl,SRCMAX
         ld c,F_BRD
         call BDOS
         push af
         push hl
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         pop hl
         pop af
         ld de,0
@@ -1037,17 +1030,13 @@ load_rt:                        ; RT.BIN -> OUT0 (runtime image); outp = end
         ld (tline),hl
         ERR E_RT
 .o:     call fcb_rec1
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ld de,fcb
         ld hl,3800h
         ld c,F_BRD
         call BDOS
         push hl
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         pop hl
         ld de,OUT0
         add hl,de
@@ -1067,8 +1056,7 @@ load_rt:                        ; .COM: size of RT.BIN (the file is copied whole
         ERR E_RT
 .o:     call fcb_rec1
         ld de,PART              ; the size is a header word (RT_SIZE): the first block is enough
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld de,fcb
         ld hl,1024
         ld c,F_BRD
@@ -1079,9 +1067,7 @@ load_rt:                        ; .COM: size of RT.BIN (the file is copied whole
         ld de,RTSTAMP
         ld bc,RT_STAMPLEN
         ldir
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         ld hl,OUT0
         ld (outp),hl
         ld hl,OUT0-IMGBASE      ; the code starts right after the runtime: virtual = physical - voff
@@ -1152,8 +1138,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         jr nz,.new
         call fcb_rec1
         ld de,RTCHK
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld de,fcb
         ld hl,1024
         ld c,F_BRD
@@ -1170,10 +1155,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         inc hl
         inc de
         djnz .cmp
-        ld hl,fcb
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         ld hl,(rtsz)            ; the code must be written after the runtime
         ld (FCBSV+33),hl
         xor a
@@ -1181,9 +1163,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         ld (FCBSV+36),a
         jp .cd
 .nomatch:
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         ld hl,oname
         ld (namep),hl
         call mk_fcb
@@ -1200,10 +1180,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         ld (tline),hl
         ERR E_WRITE
 .m:     call fcb_rec1
-        ld hl,fcb               ; FCB of the output file -> FCBSV
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         IFDEF BINMODE
         call bin_hdr            ; BLOAD header (7 bytes) in front of the image
         ENDIF
@@ -1216,8 +1193,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         jr nz,.err
         call fcb_rec1
         ld de,PART              ; 4 KB copy buffer (the parameter table is no longer needed): few large blocks
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
 .cp:    ld de,fcb
         ld hl,4096
         ld c,F_BRD
@@ -1232,9 +1208,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
 .cd:    ld de,fcb
         ld c,F_CLOSE
         call BDOS
-        ld de,OUT0              ; the generated code
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ld hl,(outp)
         ld de,-OUT0
         add hl,de
@@ -1247,8 +1221,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         or a
         jr nz,.err
 .hd:    ld de,HDRB              ; header: name, data size, DATA, target
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         IFDEF BINMODE
         ld hl,RT_EMPTY-IMGBASE+7
         ELSE
@@ -1305,8 +1278,7 @@ bin_hdr:                        ; BLOAD: FEh, start, end, execution (7 bytes) ->
         inc hl
         ld (hl),d
         ld de,RTCHK
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld hl,7
         ld de,FCBSV
         ld c,F_BWR
@@ -1415,9 +1387,7 @@ rom_create:                     ; NAME.ROM: creates the file (only once)
         or a
         jr nz,rom_werr
         call fcb_rec1
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ld a,1
         ld (romopen),a
         ret
@@ -1495,8 +1465,7 @@ map_flush:                      ; writes MAPBUF at the current position
         or a
         ret z
         ld de,MAPBUF
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld hl,(MAPPOS)
         ld (FCBMAP+33),hl
         ld a,(MAPPOS+2)
@@ -1717,8 +1686,7 @@ rom_finish:                     ; last segment, FARTAB and data size in the head
         xor a
         ld (fcb+35),a
         ld de,FARTABC
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld hl,256
         ld de,fcb
         ld c,F_BWR
@@ -1734,8 +1702,7 @@ rom_finish:                     ; last segment, FARTAB and data size in the head
         xor a
         ld (fcb+35),a
         ld de,tmpv
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld hl,2
         ld de,fcb
         ld c,F_BWR
@@ -1847,8 +1814,7 @@ dbg_patch:                      ; the descriptor goes to 7F80h of the fixed segm
         ld (fcb+35),a
         ld (fcb+36),a
         ld de,dbgd
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld hl,3
         ld de,fcb
         ld c,F_BWR
@@ -1972,9 +1938,7 @@ st_segment:                     ; SEGMENT n: from here the code goes into segmen
         ld a,(target)
         cp 3
         jp c,err_syntax         ; only ASCII8, ASCII16, KONAMI, SCC
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         ld hl,(tval)
         ld a,(curseg)
         inc a
@@ -2048,88 +2012,45 @@ st_segment:
         ENDIF
 
 st_setbank:                     ; SETBANK n: segment n appears in the data window (DATAWIN)
-        call expr
-        call want_int
-        EM3 0CDh,low RT_SETBANK,high RT_SETBANK
+        call expr_i
+        EMCALL RT_SETBANK
         ret
 
 st_vcopy:                       ; VCOPY memory, vram, count
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-        EM3 0CDh,low RT_VCOPY,high RT_VCOPY
+        call arg_GX1
+        call carg_GY1
+        call carg_GX2
+        EMCALL RT_VCOPY
         ret
 
 bi_mapsegs:                     ; MAPPERSEGS: 16 KB segments of the RAM mapper (0 = none)
         call next_tok
-        EM3 0CDh,low RT_MAPSEGS,high RT_MAPSEGS
-        xor a
-        ld (etype),a
-        ret
+        EMCALL RT_MAPSEGS
+        jp set_int
 
 bi_malloc:                      ; MALLOC: free mapper segment
         call next_tok
-        EM3 0CDh,low RT_MALLOC,high RT_MALLOC
-        xor a
-        ld (etype),a
-        ret
+        EMCALL RT_MALLOC
+        jp set_int
 
 st_mfree:                       ; MFREE segment
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        EM3 0CDh,low RT_MFREE,high RT_MFREE
+        call arg_GX1
+        EMCALL RT_MFREE
         ret
 
 bi_mget:                        ; MGET(segment, offset)
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call next_open
+        call arg_GX1
+        call cei
         call close_paren
-        EM3 0CDh,low RT_MGET,high RT_MGET
-        xor a
-        ld (etype),a
-        ret
+        EMCALL RT_MGET
+        jp set_int
 
 st_mput:                        ; MPUT segment, offset, value
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-        EM3 0CDh,low RT_MPUT,high RT_MPUT
+        call arg_GX1
+        call carg_GY1
+        call carg_GX2
+        EMCALL RT_MPUT
         ret
 
 st_mread:                       ; MREAD segment, offset, address, count  (mapper -> memory)
@@ -2138,42 +2059,19 @@ st_mread:                       ; MREAD segment, offset, address, count  (mapper
 st_mwrite:                      ; MWRITE segment, offset, address, count (memory -> mapper)
         ld hl,RT_MWRITE
 mblock: push hl
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY2
-        call emit_st
+        call arg_GX1
+        call carg_GY1
+        call carg_GX2
+        call carg_GY2
         pop hl
         ld a,0CDh
         jp emit_jabs
 
 bi_varptr:                      ; VARPTR(variable) or VARPTR(array(i)): address in memory
-        call next_tok
-        call open_paren
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call next_open
+        call need_id
         call save_lex
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr z,.arr
         call restore_lex
         call resolve_var
@@ -2197,9 +2095,7 @@ bi_varptr:                      ; VARPTR(variable) or VARPTR(array(i)): address 
 .arr:   call restore_lex
         call arr_elem
 .end:   call close_paren
-        xor a
-        ld (etype),a
-        ret
+        jp set_int
 
 arr_is_mapper:                  ; tbuf = array: NZ if it is in mapper RAM
         call find_arrparam
@@ -2227,56 +2123,35 @@ mapper_read:                    ; x(i): ld de,descriptor ; call RT_MAGET (HL = i
         call mapper_desc
         push de
         call next_tok
-        ld a,'('
-        call expect_p
-        call expr
-        call want_int
-        ld a,')'
-        call expect_p
+        call paren_i
         pop hl
         ld a,11h
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM3 0CDh,low RT_MAGET,high RT_MAGET
-        xor a
-        ld (etype),a
-        ret
+        call emit_jabs
+        EMCALL RT_MAGET
+        jp set_int
 
 mapper_assign:                  ; x(i) = v: push indice ; v ; pop de ; ld bc,descrittore ; call RT_MAPUT
         call mapper_desc
         push de
         call next_tok
-        ld a,'('
-        call expect_p
-        call expr
-        call want_int
-        ld a,')'
-        call expect_p
-        EM1 0E5h
+        call paren_i
+        call emit_push
         ld a,'='
         call expect_p
-        call expr
-        call want_int
+        call expr_i
         EM1 0D1h
         pop hl
         ld a,1
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM3 0CDh,low RT_MAPUT,high RT_MAPUT
+        call emit_jabs
+        EMCALL RT_MAPUT
         ret
 
 st_bload:                       ; BLOAD name$ [, S] [, offset]
-        call expr
-        call want_str
-        EM1 0E5h
+        call expr_s
+        call emit_push
         call emit_i             ; GX1 = 0, GY1 = 0
         db 9,21h,0,0,22h,low GX1,high GX1,22h,low GY1,high GY1
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
         ld hl,tbuf
@@ -2289,8 +2164,7 @@ st_bload:                       ; BLOAD name$ [, S] [, offset]
         call emit_i             ; GY1 = 1
         db 6,21h,1,0,22h,low GY1,high GY1
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
 .off:   call expr
@@ -2298,34 +2172,20 @@ st_bload:                       ; BLOAD name$ [, S] [, offset]
         ld hl,GX1
         call emit_st
 .go:    EM1 0E1h
-        EM3 0CDh,low RT_BLOAD,high RT_BLOAD
+        EMCALL RT_BLOAD
         ret
 
 st_bsave:                       ; BSAVE name$, start, length [, S]
-        call expr
-        call want_str
-        EM1 0E5h
+        call expr_s
+        call emit_push
         call emit_i             ; GX2 = 0
         db 6,21h,0,0,22h,low GX2,high GX2
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call is_p
+        call carg_GX1
+        call carg_GY1
+        call is_comma
         jr nz,.go
         call next_tok
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld hl,tbuf
         ld de,s_sw
         call str_eq
@@ -2334,7 +2194,7 @@ st_bsave:                       ; BSAVE name$, start, length [, S]
         db 6,21h,1,0,22h,low GX2,high GX2
         call next_tok
 .go:    EM1 0E1h
-        EM3 0CDh,low RT_BSAVE,high RT_BSAVE
+        EMCALL RT_BSAVE
         ret
 
 st_fget:
@@ -2344,20 +2204,13 @@ st_fput:
         ld hl,RT_FPUT
 fio:    push hl
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
+        call arg_GX1
         call emit_i             ; record = 0 (the next one)
         db 6,21h,0,0,22h,low GY1,high GY1
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
+        call arg_GY1
 .go:    pop hl
         ld a,0CDh
         jp emit_jabs
@@ -2375,21 +2228,14 @@ st_field:                       ; FIELD [#]n, larghezza AS variabile$ [, larghez
         ld (mapf),a             ; first field: clears the table
 .l:     ld a,','
         call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call arg_GY1
+        call need_id
         ld hl,tbuf
         ld de,s_as
         call str_eq
         jp nz,err_syntax
         call next_tok
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         call resolve_var
         cp 1
         jp nz,err_type          ; global string variables only
@@ -2410,10 +2256,9 @@ st_field:                       ; FIELD [#]n, larghezza AS variabile$ [, larghez
         call emit_a
         pop hl
         call emit_w
-        EM3 0CDh,low RT_FIELD,high RT_FIELD
+        EMCALL RT_FIELD
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.l
         ret
 
@@ -2421,9 +2266,7 @@ st_lset:                        ; LSET v$ = expression: like an assignment (PUT 
         jp st_let
 
 st_rset:                        ; RSET v$ = expression: right-aligned in the field width
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         call resolve_var
         cp 1
         jp nz,err_type
@@ -2431,20 +2274,16 @@ st_rset:                        ; RSET v$ = expression: right-aligned in the fie
         call next_tok
         ld a,'='
         call expect_p
-        call expr
-        call want_str
+        call expr_s
         pop hl
         ld a,11h                ; ld de,variabile ; call RT_RSET
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM3 0CDh,low RT_RSET,high RT_RSET
+        call emit_jabs
+        EMCALL RT_RSET
         ret
 
 bi_lof:                         ; LOF(n)
         call bi_arg_int
-        EM3 0CDh,low RT_FLOF,high RT_FLOF
+        EMCALL RT_FLOF
         ret
 
 bi_mki:                         ; MKI$(n): integer in 2 bytes
@@ -2458,10 +2297,8 @@ bi_cvi:                         ; CVI(s$)
 
 bi_datawin:                     ; DATAWIN: address of the data window
         call next_tok
-        EM3 0CDh,low RT_DATAWIN,high RT_DATAWIN
-        xor a
-        ld (etype),a
-        ret
+        EMCALL RT_DATAWIN
+        jp set_int
 
         IFDEF ROMMODE
 st_incbin:                      ; INCBIN "file": the file's bytes go into the current segment
@@ -2482,10 +2319,7 @@ st_incbin:                      ; INCBIN "file": the file's bytes go into the cu
         ld (de),a
         ld hl,nbuf
         ld (namep),hl
-        ld hl,fcb               ; the output file's FCB is saved
-        ld de,FCBSV
-        ld bc,37
-        ldir
+        call copy_fcb
         call mk_fcb
         ld de,fcb
         ld c,F_OPEN
@@ -2495,8 +2329,7 @@ st_incbin:                      ; INCBIN "file": the file's bytes go into the cu
         ERR E_READ
 .o:     call fcb_rec1
         ld de,(outp)
-        ld c,F_DMA
-        call BDOS
+        call bdos_dma
         ld a,(outlim)
         ld h,a
         ld l,0
@@ -2512,16 +2345,12 @@ st_incbin:                      ; INCBIN "file": the file's bytes go into the cu
         or a
         sbc hl,de
         push af
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         ld hl,FCBSV
         ld de,fcb
         ld bc,37
         ldir
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         pop af
         jp z,err_big            ; fills all the space: too large
         ld hl,(outp)
@@ -2573,6 +2402,130 @@ emit_i:                         ; inline bytes: db n, b1..bn  (after the call)
         djnz .l
         pop bc
         ex (sp),hl
+        ret
+
+emit_rt:                        ; inline word after the call: emits call <word> (clobbers only A)
+        ex (sp),hl
+        ld a,0CDh
+        call emit_a
+        ld a,(hl)
+        inc hl
+        call emit_a
+        ld a,(hl)
+        inc hl
+        call emit_a
+        ex (sp),hl
+        ret
+emit_push:                      ; emits push hl
+        ld a,0E5h
+        jp emit_a
+emit_call:                      ; emits call HL
+        ld a,0CDh
+        jp emit_jabs
+expr_i:                         ; integer expression
+        call expr
+        jp want_int
+comma:                          ; expects ','
+        ld a,','
+        jp expect_p
+
+is_comma:                       ; Z if the token is ','
+        ld a,','
+        jp is_p
+need_id:                        ; the token must be an identifier
+        ld a,(ttype)
+        cp T_ID
+        ret z
+        jp err_syntax
+set_int:                        ; the expression is an integer
+        xor a
+        ld (etype),a
+        ret
+carg_GX1:                     ; ',' integer expression -> GX1
+        call comma
+arg_GX1:                      ; integer expression -> GX1
+        call expr_i
+        ld hl,GX1
+        jp emit_st
+carg_GY1:                     ; ',' integer expression -> GY1
+        call comma
+arg_GY1:                      ; integer expression -> GY1
+        call expr_i
+        ld hl,GY1
+        jp emit_st
+carg_GX2:                     ; ',' integer expression -> GX2
+        call comma
+arg_GX2:                      ; integer expression -> GX2
+        call expr_i
+        ld hl,GX2
+        jp emit_st
+carg_GCOL:                     ; ',' integer expression -> GCOL
+        call comma
+arg_GCOL:                      ; integer expression -> GCOL
+        call expr_i
+        ld hl,GCOL
+        jp emit_st
+carg_GY2:                     ; ',' integer expression -> GY2
+        call comma
+arg_GY2:                      ; integer expression -> GY2
+        call expr_i
+        ld hl,GY2
+        jp emit_st
+eip:                            ; integer expression, push hl
+        call expr_i
+        jp emit_push
+cei:                            ; ',' integer expression
+        call comma
+        jp expr_i
+expr_s:                         ; string expression
+        call expr
+        jp want_str
+next_open:                      ; next token, '('
+        call next_tok
+        jp open_paren
+next_lp:                        ; next token: Z if '('
+        call next_tok
+is_lp:                          ; Z if the token is '('
+        ld a,'('
+        jp is_p
+resolve_st:                     ; resolve_var, result in tmpk/tmpv
+        call resolve_var
+        ld (tmpk),a
+        ld (tmpv),hl
+        ret
+bdos_dma:                       ; C = F_DMA, DE = address
+        ld c,F_DMA
+        jp BDOS
+dos_close:                      ; closes the FCB
+        ld de,fcb
+        ld c,F_CLOSE
+        jp BDOS
+dma_out0:                       ; DMA to OUT0
+        ld de,OUT0
+        jp bdos_dma
+emit_a_c:                       ; emit A, then C
+        call emit_a
+        ld a,c
+        jp emit_a
+
+paren_i:                        ; '(' integer expression ')'
+        call open_paren
+        call expr_i
+        jp close_paren
+need_num:                       ; the token must be a number
+        ld a,(ttype)
+        cp T_NUM
+        ret z
+        jp err_syntax
+next_tt:                        ; next token, A = its type
+        call next_tok
+        ld a,(ttype)
+        ret
+copy_fcb:                       ; FCB -> FCBSV
+        ld hl,fcb
+        ld de,FCBSV
+        ld bc,37
+        ldir
         ret
 
 get_pc:                         ; HL = current virtual address (clobbers DE)
@@ -2949,25 +2902,32 @@ next_tok:
 puncts: db "()+-*/",5Ch,"=<>,;:?#"
 s_rem:  db "REM",0
 
-find_in:                        ; HL = table of 0-terminated strings (end: byte 0), DE = name -> A = index, C if missing
+find_in:                        ; HL = table of strings whose last character has bit 7 set (end: byte 0), DE = name -> A = index, C if missing
         ld (fi_s),de
         ld c,0
 .next:  ld a,(hl)
         or a
         jr z,.nf
         ld de,(fi_s)
-.cmp:   ld a,(de)
-        cp (hl)
+.cmp:   ld a,(hl)
+        and 7Fh
+        ld b,a
+        ld a,(de)
+        cp b
         jr nz,.skip
-        or a
-        jr z,.hit
+        bit 7,(hl)
+        jr nz,.last
         inc hl
         inc de
         jr .cmp
+.last:  inc de                  ; the whole entry matched: the name must end here
+        ld a,(de)
+        or a
+        jr z,.hit
 .skip:  ld a,(hl)
         inc hl
         or a
-        jr nz,.skip
+        jp p,.skip
         inc c
         jr .next
 .hit:   ld a,c
@@ -2976,14 +2936,19 @@ find_in:                        ; HL = table of 0-terminated strings (end: byte 
 .nf:    scf
         ret
 
-kwtab:  db "PRINT",0,"IF",0,"THEN",0,"ELSE",0,"ELSEIF",0,"END",0,"FOR",0,"TO",0
-        db "STEP",0,"NEXT",0,"WHILE",0,"WEND",0,"GOTO",0,"GOSUB",0,"RETURN",0
-        db "CLS",0,"LOCATE",0,"AND",0,"OR",0,"XOR",0,"NOT",0,"MOD",0,"LET",0
-        db "OPTION",0,"INPUT",0,"DIM",0,"POKE",0,"SUB",0,"FUNCTION",0,"CALL",0,"DECLARE",0,"SHARED",0
-        db "EXIT",0,"DO",0,"LOOP",0,"UNTIL",0,"SELECT",0,"CASE",0,"IS",0,"CONST",0,"COLOR",0,"RANDOMIZE",0,"VPOKE",0,"OUT",0,"SLEEP",0,"STOP",0,"SCREEN",0,"PSET",0,"PRESET",0,"LINE",0,"CIRCLE",0
-        db "PALETTE",0,"PAINT",0,"PUT",0,"SPRITE",0,"GET",0,"DRAW",0,"VIEW",0,"WINDOW",0,"VBANK",0,"VFILL",0,"VWRITE",0,"SET",0,"COPY",0,"DATA",0,"READ",0,"RESTORE",0,"BEEP",0,"SOUND",0,"PLAY",0
-        db "OPEN",0,"CLOSE",0,"KILL",0,"WRITE",0,"SEGMENT",0,"INCBIN",0
-        db "SETBANK",0,"VCOPY",0,"MPUT",0,"MREAD",0,"MWRITE",0,"MFREE",0,"BLOAD",0,"BSAVE",0,"FIELD",0,"LSET",0,"RSET",0,0
+kwtab:  dc "PRINT","IF","THEN","ELSE","ELSEIF","END","FOR","TO"
+        dc "STEP","NEXT","WHILE","WEND","GOTO","GOSUB","RETURN","CLS"
+        dc "LOCATE","AND","OR","XOR","NOT","MOD","LET","OPTION"
+        dc "INPUT","DIM","POKE","SUB","FUNCTION","CALL","DECLARE","SHARED"
+        dc "EXIT","DO","LOOP","UNTIL","SELECT","CASE","IS","CONST"
+        dc "COLOR","RANDOMIZE","VPOKE","OUT","SLEEP","STOP","SCREEN","PSET"
+        dc "PRESET","LINE","CIRCLE","PALETTE","PAINT","PUT","SPRITE","GET"
+        dc "DRAW","VIEW","WINDOW","VBANK","VFILL","VWRITE","SET","COPY"
+        dc "DATA","READ","RESTORE","BEEP","SOUND","PLAY","OPEN","CLOSE"
+        dc "KILL","WRITE","SEGMENT","INCBIN","SETBANK","VCOPY","MPUT","MREAD"
+        dc "MWRITE","MFREE","BLOAD","BSAVE","FIELD","LSET","RSET","SHL"
+        dc "SHR","DPOKE","MEMFILL","MEMCOPY","ON","INTERVAL"
+        db 0
 
 ; ---------------------------------------------------------------- parser helpers
 is_p:                           ; A = character: Z if the token is that punctuation
@@ -3379,9 +3344,7 @@ emit_ldv:                       ; A = reference type, HL = address/offset: HL (p
         ld a,0DDh
         call emit_a
         ld a,6Eh
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,0DDh
         call emit_a
         ld a,66h
@@ -3409,11 +3372,8 @@ emit_stv:                       ; A = reference type, HL = address/offset: store
 .n1:    dec a
         jr nz,.n2
         ld a,11h                ; globale stringa: ld de,buffer ; call rt_scopy
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM3 0CDh,low RT_SCOPY,high RT_SCOPY
+        call emit_jabs
+        EMCALL RT_SCOPY
         ret
 .n2:    dec a
         jr nz,.n3
@@ -3421,9 +3381,7 @@ emit_stv:                       ; A = reference type, HL = address/offset: store
         ld a,0DDh
         call emit_a
         ld a,75h
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,0DDh
         call emit_a
         ld a,74h
@@ -3434,7 +3392,7 @@ emit_stv:                       ; A = reference type, HL = address/offset: store
 .n3:    dec a
         jp nz,err_type          ; string parameter: not assignable
         push hl                 ; stringa locale: push hl ; (ix+d) -> HL ; ex de,hl ; pop hl ; call rt_scopy
-        EM1 0E5h
+        call emit_push
         EM3 0DDh,0E5h,0E1h
         ld a,11h
         call emit_a
@@ -3442,7 +3400,7 @@ emit_stv:                       ; A = reference type, HL = address/offset: store
         call emit_w
         EM1 19h
         EM2 0EBh,0E1h
-        EM3 0CDh,low RT_SCOPY,high RT_SCOPY
+        EMCALL RT_SCOPY
         ret
 
 find_var:                       ; scalar variable (tbuf) -> HL = address; vtyp = type
@@ -3477,12 +3435,7 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         push hl
         push af
         call next_tok
-        ld a,'('
-        call expect_p
-        call expr
-        call want_int
-        ld a,')'
-        call expect_p
+        call paren_i
         pop af
         ld (etype),a
         pop hl
@@ -3490,9 +3443,7 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld a,0DDh               ; ld e,(ix+d) ; ld d,(ix+d+1) ; call rt_chk
         call emit_a
         ld a,5Eh
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,0DDh
         call emit_a
         ld a,56h
@@ -3500,7 +3451,7 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld a,c
         inc a
         call emit_a
-        EM3 0CDh,low RT_CHK,high RT_CHK
+        EMCALL RT_CHK
         ld a,(etype)
         or a
         jr nz,.pstr
@@ -3544,12 +3495,7 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld a,(vtyp)
         push af
         call next_tok           ; name
-        ld a,'('
-        call expect_p
-        call expr
-        call want_int
-        ld a,')'
-        call expect_p
+        call paren_i
         pop af
         ld (etype),a            ; element type
         pop bc
@@ -3560,7 +3506,7 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld h,b
         ld l,c
         call emit_w
-        EM3 0CDh,low RT_CHK,high RT_CHK
+        EMCALL RT_CHK
         ld a,(etype)
         or a
         jr nz,.str
@@ -3753,8 +3699,7 @@ compile:
         call is_kw
         jr nz,.nopt
         call save_lex
-        call next_tok
-        ld a,(ttype)
+        call next_tt
         cp T_ID
         jr nz,.ropt
         ld hl,tbuf
@@ -3947,9 +3892,7 @@ tgtnames: db "ROM16",0,1,"ROM32",0,2,"ASCII8",0,3,"ASCII16",0,4,"KONAMI",0,5,"SC
         db "ROM_16",0,1,"ROM_32",0,2,"ROM_ASCII8",0,3,"ROM_ASCII16",0,4,"ROM_KONAMI",0,5,"ROM_SCC",0,6,"ROM_KONAMISCC",0,6,0
 
 parse_target:                   ; token = cartridge type name
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld de,tgtnames
 .nx:    ld a,(de)
         or a
@@ -4461,7 +4404,7 @@ kwjump: dw st_print, st_if, err_syntax, st_else, st_elseif, st_end, st_for, err_
         dw st_exit, st_do, st_loop, err_syntax, st_select, st_case, err_syntax
         dw st_const, st_color, st_randomize, st_vpoke, st_out, st_sleep, st_stop
         dw st_screen, st_pset, st_preset, st_line, st_circle, st_palette, st_paint, st_put, err_syntax, st_get, st_draw, st_view, st_window
-        dw st_vbank, st_vfill, st_vwrite, st_set, st_copy, st_data, st_read, st_restore, st_beep, st_sound, st_play, st_open, st_close, st_kill, st_write, st_segment, st_incbin, st_setbank, st_vcopy, st_mput, st_mread, st_mwrite, st_mfree, st_bload, st_bsave, st_field, st_lset, st_rset
+        dw st_vbank, st_vfill, st_vwrite, st_set, st_copy, st_data, st_read, st_restore, st_beep, st_sound, st_play, st_open, st_close, st_kill, st_write, st_segment, st_incbin, st_setbank, st_vcopy, st_mput, st_mread, st_mwrite, st_mfree, st_bload, st_bsave, st_field, st_lset, st_rset, err_syntax, err_syntax, st_dpoke, st_memfill, st_memcopy, st_on, st_interval
 
 ; ---------------------------------------------------------------- espressioni
 want_int:
@@ -4490,7 +4433,7 @@ e_or:   call e_and
 .go:    push bc
         call want_int
         call next_tok
-        EM1 0E5h
+        call emit_push
         call e_and
         call want_int
         pop bc
@@ -4503,7 +4446,7 @@ e_and:  call e_not
         ret nz
         call want_int
         call next_tok
-        EM1 0E5h
+        call emit_push
         call e_not
         call want_int
         ld bc,0A3A2h
@@ -4529,7 +4472,7 @@ e_not:  ld a,K_NOT
         EM6 7Ch,2Fh,67h,7Dh,2Fh,6Fh
         ret
 
-e_cmp:  call e_add
+e_cmp:  call e_shift
 .l:     ld a,(ttype)
         cp T_P
         ret nz
@@ -4551,8 +4494,8 @@ e_cmp:  call e_add
         ld a,(etype)
         push af                 ; type of the left operand
         call next_tok
-        EM1 0E5h
-        call e_add
+        call emit_push
+        call e_shift
         pop bc                  ; B = left type
         ld a,(etype)
         cp b
@@ -4567,8 +4510,7 @@ e_cmp:  call e_add
 .cp:    ld a,0CDh
         call emit_jabs          ; call rt_cmp / rt_scmp
         pop hl                  ; routine booleana (b_eq ecc.)
-        ld a,0CDh
-        call emit_jabs
+        call emit_call
 .res:   xor a
         ld (etype),a
         jr .l
@@ -4579,6 +4521,33 @@ cmptab: db '=':dw RT_BEQ
         db '>':dw RT_BGT
         db 2:dw RT_BLE
         db 3:dw RT_BGE
+
+e_shift:                        ; x SHL n / x SHR n (logical shift, count 0-15), below + and -
+        call e_add
+.l:     ld a,K_SHL
+        call is_kw
+        ld c,0
+        jr z,.go
+        ld a,K_SHR
+        call is_kw
+        ret nz
+        ld c,1
+.go:    push bc
+        call want_int
+        call next_tok
+        call emit_push                ; push hl
+        call e_add
+        call want_int
+        pop bc
+        ld a,c
+        or a
+        jr nz,.shr
+        call emit_i             ; pop de ; ld a,l ; ex de,hl ; or a ; jr z,+4 ; ld b,a ; loop: add hl,hl ; djnz loop
+        db 10,0D1h,7Dh,0EBh,0B7h,28h,04h,47h,29h,10h,0FDh
+        jr .l
+.shr:   call emit_i             ; the same with srl h ; rr l
+        db 13,0D1h,7Dh,0EBh,0B7h,28h,07h,47h,0CBh,3Ch,0CBh,1Dh,10h,0FAh
+        jr .l
 
 e_add:  call e_mod
 .l:     ld a,'+'
@@ -4593,7 +4562,7 @@ e_add:  call e_mod
         ld b,a                  ; left type
         push bc
         call next_tok
-        EM1 0E5h
+        call emit_push
         call e_mod
         pop bc
         ld a,(etype)
@@ -4614,7 +4583,7 @@ e_add:  call e_mod
         or a
         jp nz,err_type          ; '-' on strings
         EM1 0D1h
-        EM3 0CDh,low RT_SCAT,high RT_SCAT
+        EMCALL RT_SCAT
         ld a,1
         ld (tmpf),a
         jr .l
@@ -4647,11 +4616,11 @@ e_mod:  call e_idiv
         ret nz
         call want_int
         call next_tok
-        EM1 0E5h
+        call emit_push
         call e_idiv
         call want_int
         EM2 0D1h,0EBh
-        EM3 0CDh,low RT_MOD,high RT_MOD
+        EMCALL RT_MOD
         jr .l
 
 e_idiv: call e_mul
@@ -4664,7 +4633,7 @@ e_idiv: call e_mul
         call e_mul
         call want_int
         EM2 0D1h,0EBh
-        EM3 0CDh,low RT_DIV,high RT_DIV
+        EMCALL RT_DIV
         jr .l
 
 e_mul:  call e_unary
@@ -4676,11 +4645,11 @@ e_mul:  call e_unary
         ret nz
         call want_int
         call next_tok
-        EM1 0E5h
+        call emit_push
         call e_unary
         call want_int
         EM2 0D1h,0EBh           ; '/' = integer division (no float)
-        EM3 0CDh,low RT_DIV,high RT_DIV
+        EMCALL RT_DIV
         jr .l
 .mul:   call want_int
         call next_tok
@@ -4696,7 +4665,7 @@ e_mul:  call e_unary
         call e_unary
         call want_int
         EM1 0D1h
-        EM3 0CDh,low RT_MUL,high RT_MUL
+        EMCALL RT_MUL
         jr .l
 
 e_unary:
@@ -4765,9 +4734,7 @@ primary:
         pop hl
         jr nz,.docall
         call save_lex           ; inside its own FUNCTION: without '(' it is the result variable
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr z,.cl2
         call restore_lex
         jr .nofn
@@ -4794,9 +4761,7 @@ primary:
         ld (tmpf),a
         ret
 .nofn: call save_lex
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr z,.arr
         call restore_lex
         call find_rec           ; CONST?
@@ -4817,10 +4782,7 @@ primary:
         ld d,(hl)
         ex de,hl
         ld a,21h                ; ld hl,value
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
+        call emit_jabs
         xor a
         ld (etype),a
         jp next_tok
@@ -4844,8 +4806,7 @@ primary:
         ret
 .ni:    cp T_P
         jp nz,err_syntax
-        ld a,'('
-        call is_p
+        call is_lp
         jp nz,err_syntax
         call next_tok
         call expr
@@ -4873,13 +4834,15 @@ make_nbuf:                      ; tbuf -> nbuf (plain text, "CHR$" etc.)
         ret
 
 ; --- built-in functions (the current token is the name)
-bitab:  db "LEN",0,"ASC",0,"VAL",0,"ABS",0,"SGN",0,"RND",0,"PEEK",0,"CHR$",0,"STR$",0
-        db "LEFT$",0,"RIGHT$",0,"MID$",0,"INKEY$",0,"TIMER",0,"VPEEK",0,"INP",0,"UBOUND",0,"POINT",0,"COLLISION",0,"BASE",0,"VDP",0,"STICK",0,"STRIG",0,"VREAD$",0,"EOF",0,"DATAWIN",0,"MAPPERSEGS",0,"MGET",0,"VARPTR",0
-        db "MALLOC",0,"LOF",0
-        db "MKI$",0,"CVI",0,0
+bitab:  dc "LEN","ASC","VAL","ABS","SGN","RND","PEEK","CHR$"
+        dc "STR$","LEFT$","RIGHT$","MID$","INKEY$","TIMER","VPEEK","INP"
+        dc "UBOUND","POINT","COLLISION","BASE","VDP","STICK","STRIG","VREAD$"
+        dc "EOF","DATAWIN","MAPPERSEGS","MGET","VARPTR","MALLOC","LOF","MKI$"
+        dc "CVI","DPEEK","STRING$","SPACE$","HEX$","INSTR"
+        db 0
 bijump: dw bi_len, bi_asc, bi_val, bi_abs, bi_sgn, bi_rnd, bi_peek, bi_chr, bi_str
         dw bi_left, bi_right, bi_mid, bi_inkey, bi_timer, bi_vpeek, bi_inp, bi_ubound, bi_point, bi_coll
-        dw bi_base, bi_vdp, bi_stick, bi_strig, bi_vread, bi_eof, bi_datawin, bi_mapsegs, bi_mget, bi_varptr, bi_malloc, bi_lof, bi_mki, bi_cvi
+        dw bi_base, bi_vdp, bi_stick, bi_strig, bi_vread, bi_eof, bi_datawin, bi_mapsegs, bi_mget, bi_varptr, bi_malloc, bi_lof, bi_mki, bi_cvi, bi_dpeek, bi_string, bi_space, bi_hex, bi_instr
 
 open_paren:
         ld a,'('
@@ -4894,17 +4857,12 @@ bi_asc: ld hl,RT_ASC
         jr bi1s
 bi_val: ld hl,RT_VAL
 bi1s:   push hl                 ; a string argument -> integer
-        call next_tok
-        call open_paren
-        call expr
-        call want_str
+        call next_open
+        call expr_s
         call close_paren
         pop hl
-        ld a,0CDh
-        call emit_jabs
-        xor a
-        ld (etype),a
-        ret
+        call emit_call
+        jp set_int
 
 bi_chr: ld hl,RT_CHR
         ld c,1
@@ -4916,14 +4874,11 @@ bi_rnd: ld hl,RT_RND
         ld c,0
 bi1i:   push bc                 ; an integer argument; C = result type
         push hl
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
+        call next_open
+        call expr_i
         call close_paren
         pop hl
-        ld a,0CDh
-        call emit_jabs
+        call emit_call
         pop bc
         ld a,c
         ld (etype),a
@@ -4944,35 +4899,77 @@ bi_peek:
         call bi_arg_int
         EM4 7Eh,6Fh,26h,0       ; ld a,(hl) ; ld l,a ; ld h,0
         ret
-bi_arg_int:
-        call next_tok
-        call open_paren
+bi_hex: ld hl,RT_HEX
+        ld c,1
+        jp bi1i
+bi_space:                       ; SPACE$(n) = STRING$(n, 32)
+        call bi_arg_int
+        EM4 0EBh,21h,20h,0      ; ex de,hl ; ld hl,32
+        ld hl,RT_STRING
+        jr bi_strend
+bi_string:                      ; STRING$(n, c): c = character code or string (first character)
+        call next_open
+        call eip
+        call comma
         call expr
-        call want_int
+        ld a,(etype)
+        or a
+        jr z,.i
+        ld hl,RT_ASC
+        call emit_call
+.i:     EM1 0D1h                ; pop de
+        call close_paren
+        ld hl,RT_STRING
+bi_strend:
+        call emit_call
+        ld a,1
+        ld (etype),a
+        ld (tmpf),a
+        ret
+bi_instr:                       ; INSTR([start,] string, searched): position (1 = first) or 0
+        call next_open
+        call expr
+        ld a,(etype)
+        or a
+        jr nz,.s1
+        call emit_push                ; push hl (start)
+        call comma
+        call expr_s
+        call emit_push                ; push hl (string)
+        jr .j
+.s1:    call emit_i             ; ld de,1 ; push de ; push hl
+        db 5,11h,1,0,0D5h,0E5h
+.j:     ld a,','
+        call expect_p
+        call expr_s
+        EM2 0D1h,0C1h           ; pop de (string) ; pop bc (start)
+        ld hl,RT_INSTR
+        call emit_call
+        call close_paren
+        jp set_int
+bi_dpeek:                       ; DPEEK(address): 16-bit word, little endian
+        call bi_arg_int
+        EM4 5Eh,23h,56h,0EBh    ; ld e,(hl) ; inc hl ; ld d,(hl) ; ex de,hl
+        ret
+bi_arg_int:
+        call next_open
+        call expr_i
         jp close_paren
 
 bi_timer:
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr nz,.nop
         call next_tok
-        ld a,')'
-        call expect_p
+        call close_paren
 .nop:   EM3 2Ah,low 0FC9Eh,high 0FC9Eh     ; ld hl,(JIFFY)
-        xor a
-        ld (etype),a
-        ret
+        jp set_int
 
 bi_inkey:
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr nz,.nop
         call next_tok
-        ld a,')'
-        call expect_p
-.nop:   EM3 0CDh,low RT_INKEY,high RT_INKEY
+        call close_paren
+.nop:   EMCALL RT_INKEY
         ld a,1
         ld (etype),a
         ld (tmpf),a
@@ -4984,20 +4981,15 @@ bi_left:
 bi_right:
         ld hl,RT_RIGHT
 bi2:    push hl                 ; (stringa, intero) -> stringa
-        call next_tok
-        call open_paren
-        call expr
-        call want_str
-        ld a,','
-        call expect_p
-        EM1 0E5h
-        call expr
-        call want_int
+        call next_open
+        call expr_s
+        call comma
+        call emit_push
+        call expr_i
         call close_paren
         EM1 0D1h
         pop hl
-        ld a,0CDh
-        call emit_jabs
+        call emit_call
         ld a,1
         ld (etype),a
         ld (tmpf),a
@@ -5005,26 +4997,21 @@ bi2:    push hl                 ; (stringa, intero) -> stringa
 
 bi_mid: call next_tok
         call open_paren
-        call expr
-        call want_str
-        ld a,','
-        call expect_p
-        EM1 0E5h
-        call expr
-        call want_int
-        ld a,','
-        call is_p
+        call expr_s
+        call comma
+        call emit_push
+        call expr_i
+        call is_comma
         jr nz,.two
         call next_tok
-        EM1 0E5h
-        call expr
-        call want_int
+        call emit_push
+        call expr_i
         EM2 0D1h,0C1h           ; pop de (start) ; pop bc (string)
         jr .go
 .two:   call emit_i
         db 5,0EBh,0C1h,21h,0FFh,0   ; ex de,hl ; pop bc ; ld hl,255
 .go:    call close_paren
-        EM3 0CDh,low RT_MID,high RT_MID
+        EMCALL RT_MID
         ld a,1
         ld (etype),a
         ld (tmpf),a
@@ -5032,12 +5019,12 @@ bi_mid: call next_tok
 
 ; ---------------------------------------------------------------- statements
 emit_dbg:                       ; OPTION DEBUG: push hl ; ld hl,<line> ; call RT_DBG ; pop hl
-        EM1 0E5h
+        call emit_push
         ld a,21h
         call emit_a
         ld hl,(tline)
         call emit_w
-        EM3 0CDh,low RT_DBG,high RT_DBG
+        EMCALL RT_DBG
         EM1 0E1h
         ret
 
@@ -5077,9 +5064,7 @@ st_asmb:                        ; "# [*] items": bytes prepared by QASM.OVL (inl
         call is_p
         jp nz,err_syntax
         call next_tok           ; +k: start of block + k
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         ld hl,(tval)
         ld de,(asmbase)
         add hl,de
@@ -5092,9 +5077,7 @@ st_asmb:                        ; "# [*] items": bytes prepared by QASM.OVL (inl
         call is_p
         jr nz,.byte
         call next_tok           ; n:NAME -> n + address of the BASIC label
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         pop af
         call label_jump
 .nx:    call next_tok
@@ -5113,9 +5096,7 @@ st_asmb:                        ; "# [*] items": bytes prepared by QASM.OVL (inl
         jr nz,.vw
         push hl
         call next_tok
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         ld de,(tval)
         pop hl
         add hl,de
@@ -5126,8 +5107,7 @@ st_asmb:                        ; "# [*] items": bytes prepared by QASM.OVL (inl
 .sep:   ld a,(ttype)
         or a
         ret z
-        ld a,','
-        call expect_p
+        call comma
         jp st_asmb.l
 
 chk_asm:                        ; the source has "__ASM" or "OPTION ASM": QASM.OVL (at 8000h) rewrites the blocks
@@ -5159,16 +5139,12 @@ chk_asm:                        ; the source has "__ASM" or "OPTION ASM": QASM.O
         ld (tline),de
         ERR 20
 .o:     call fcb_rec1
-        ld de,OUT0
-        ld c,F_DMA
-        call BDOS
+        call dma_out0
         ld de,fcb
         ld hl,3000h
         ld c,F_BRD
         call BDOS
-        ld de,fcb
-        ld c,F_CLOSE
-        call BDOS
+        call dos_close
         ld hl,SRC
         ld bc,SRCMAX
         call OUT0
@@ -5214,8 +5190,7 @@ st_option:
 .dbg:   ld a,1
         ld (dbgf),a
         IFDEF ROMMODE
-        call next_tok           ; OPTION DEBUG [GLOBALS | ALL]
-        ld a,(ttype)
+        call next_tt
         cp T_ID
         jr nz,.nl
         ld a,(tbuf)             ; GLOBALS or ALL: the first letter tells
@@ -5274,9 +5249,7 @@ st_idstmt:                      ; identifier at the start of the statement: SUB 
         jp call_sub
 st_assign:
         call save_lex
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr z,.arr
         call restore_lex
         call resolve_var
@@ -5304,7 +5277,7 @@ st_assign:
         call arr_elem           ; HL = element address
         ld a,(etype)
         push af
-        EM1 0E5h
+        call emit_push
         ld a,'='
         call expect_p
         call expr
@@ -5320,7 +5293,7 @@ st_assign:
         call emit_i
         db 5,7Dh,12h,13h,7Ch,12h        ; ld a,l ; ld (de),a ; inc de ; ld a,h ; ld (de),a
         ret
-.astr:  EM3 0CDh,low RT_SCOPY,high RT_SCOPY
+.astr:  EMCALL RT_SCOPY
         ret
 
 st_print0:
@@ -5342,7 +5315,7 @@ st_print0:
         jr nz,.item
         ld c,0
         push bc
-        EM3 0CDh,low RT_ZONE,high RT_ZONE
+        EMCALL RT_ZONE
         call next_tok
         pop bc
         jr .l
@@ -5352,16 +5325,16 @@ st_print0:
         ld a,(etype)
         or a
         jr nz,.ps
-        EM3 0CDh,low RT_PINT,high RT_PINT
+        EMCALL RT_PINT
         jr .pd
-.ps:    EM3 0CDh,low RT_PSTR,high RT_PSTR
+.ps:    EMCALL RT_PSTR
 .pd:    pop bc
         ld c,1
         jr .l
 .end:   ld a,c
         or a
         ret z
-        EM3 0CDh,low RT_PNL,high RT_PNL
+        EMCALL RT_PNL
         ret
 
 emit_strlit:                    ; string token -> ld hl,<len> ; jp past ; db len,text
@@ -5436,25 +5409,19 @@ st_return:
         EM1 0C9h
         ret
 
-st_cls: EM3 0CDh,low RT_CLS,high RT_CLS
+st_cls: EMCALL RT_CLS
         ret
 
 st_locate:
-        call expr
-        call want_int
-        EM1 0E5h
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call eip
+        call cei
         EM1 0D1h
-        EM3 0CDh,low RT_LOCATE,high RT_LOCATE
+        EMCALL RT_LOCATE
         ret
 
 ; --- IF
 cond_expr:                      ; integer condition expression; releases temporaries; HL (program) != 0 if true
-        call expr
-        call want_int
+        call expr_i
         ld a,(tmpf)
         or a
         jr z,.nt
@@ -5478,8 +5445,7 @@ st_if:  ld a,B_IF
         ld a,K_THEN
         call is_kw
         jp nz,err_syntax
-        call next_tok
-        ld a,(ttype)
+        call next_tt
         or a
         ret z                   ; block form: the block stays open
         call one_line           ; single-line form
@@ -5522,8 +5488,7 @@ one_line:                       ; after THEN/ELSE: jump to line/label or stateme
         cp T_ID
         jr nz,.stm
         call save_lex
-        call next_tok
-        ld a,(ttype)
+        call next_tt
         or a
         jr z,.lab
         ld a,(ttype)
@@ -5646,25 +5611,20 @@ st_end: ld a,K_IF
 st_for: ld a,(ttype)
         cp T_ID
         jp nz,err_syntax
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         call kind_type
         or a
         jp nz,err_type
         call next_tok
         ld a,'='
         call expect_p
-        call expr
-        call want_int
+        call expr_i
         ld a,(tmpk)
         ld hl,(tmpv)
         call emit_stv           ; var = initial value
         ld a,K_TO
         call expect_kw
-        call expr
-        call want_int
-        EM1 0E5h                ; push hl (limite)
+        call eip
         ld hl,1
         ld (tmps),hl
         ld a,K_STEP
@@ -5675,9 +5635,7 @@ st_for: ld a,(ttype)
         call is_p
         jr nz,.pos
         call next_tok
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         ld hl,(tval)
         ld de,0
         ex de,hl
@@ -5721,7 +5679,7 @@ st_for: ld a,(ttype)
         ld hl,(tmpv)
         call emit_ldv           ; ld hl,var
         EM1 0EBh
-        EM3 0CDh,low RT_CMP,high RT_CMP
+        EMCALL RT_CMP
         ld a,(tmps+1)
         bit 7,a
         push af
@@ -5809,14 +5767,129 @@ st_while:
         ret
 
 st_poke:
-        call expr
-        call want_int
-        EM1 0E5h
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call eip
+        call cei
         EM3 0D1h,7Dh,12h        ; pop de ; ld a,l ; ld (de),a
+        ret
+
+emit_poll:                      ; loop end: call RT_POLL if the program uses ON INTERVAL ... CALL (all registers kept)
+        ld a,(ipoll)
+        or a
+        ret z
+        push bc
+        push de
+        push hl
+        ld hl,RT_POLL
+        call emit_call
+        pop hl
+        pop de
+        pop bc
+        ret
+
+st_on:                          ; ON INTERVAL frames CALL sub | ON INTERVAL frames ISR sub
+        ld a,K_INTERVAL
+        call is_kw
+        jp nz,err_syntax
+        call next_tok
+        call eip
+        ld c,0
+        ld a,K_CALL
+        call is_kw
+        jr z,.cl
+        ld hl,tbuf
+        ld de,s_isr
+        call str_eq
+        jp nz,err_syntax
+        IFNDEF ROMMODE
+        IFNDEF BINMODE
+        jp err_mode             ; the interrupt hook is not reachable from a .COM program under MSX-DOS
+        ENDIF
+        ENDIF
+        inc c
+.cl:    push bc
+        call next_tok
+        call need_id
+        call find_func
+        jp c,err_label
+        push hl
+        ld de,12
+        add hl,de
+        ld a,(hl)
+        pop hl
+        cp 1
+        jp nz,err_syntax        ; a SUB
+        push hl
+        ld hl,0
+        ld (ovchain),hl
+        ld hl,ovchain
+        ld a,0C3h
+        call emit_jchain        ; jp over
+        call get_pc
+        ex (sp),hl              ; stack: thunk address ; HL = the SUB record
+        push hl
+        call next_tok
+        pop hl
+        call call_sub           ; the thunk: call sub
+        EM1 0C9h                ; ret
+        ld hl,ovchain
+        call patch_chain
+        EM1 0E1h                ; pop hl (frames)
+        pop hl                  ; thunk address
+        ld a,11h
+        call emit_jabs          ; ld de,thunk
+        pop bc
+        ld hl,RT_ONISR
+        ld a,c
+        or a
+        jr nz,.em
+        ld a,1
+        ld (ipoll),a
+        ld hl,RT_ONINT
+.em:    ld a,0CDh
+        jp emit_jabs
+
+st_interval:                    ; INTERVAL ON | INTERVAL OFF
+        ld a,K_ON
+        call is_kw
+        ld c,1
+        jr z,.go
+        ld hl,tbuf
+        ld de,s_off
+        call str_eq
+        jp nz,err_syntax
+        ld c,0
+.go:    push bc
+        call next_tok
+        pop bc
+        ld a,3Eh
+        call emit_a_c
+        ld hl,RT_INTEN
+        ld a,0CDh
+        jp emit_jabs
+
+st_dpoke:                       ; DPOKE address, value (16 bits, little endian)
+        call eip
+        call cei
+        EM6 0D1h,7Dh,12h,13h,7Ch,12h   ; pop de ; ld a,l ; ld (de),a ; inc de ; ld a,h ; ld (de),a
+        ret
+
+st_memfill:                     ; MEMFILL address, count, value
+        call eip
+        call comma
+        call eip
+        call cei
+        call emit_i             ; pop bc ; pop de ; (count = 0: nothing) ld a,l ; ld h,d ; ld l,e ; ld (hl),a ; dec bc ; the rest with ldir
+        db 18,0C1h,0D1h,78h,0B1h,28h,0Ch,7Dh,62h,6Bh,77h,0Bh,78h,0B1h,28h,03h,13h,0EDh,0B0h
+        ret
+
+st_memcopy:                     ; MEMCOPY source, destination, count (also if the areas overlap)
+        call eip
+        call comma
+        call eip
+        call cei
+        call emit_i
+        db 27,44h,4Dh,0D1h,0E1h,78h,0B1h,28h,13h
+        db 0E5h,0B7h,0EDh,52h,0E1h,30h,0Ah,09h,2Bh,0EBh,09h,2Bh,0EBh,0EDh,0B8h,18h,02h,0EDh,0B0h
         ret
 
 st_input:
@@ -5828,10 +5901,9 @@ st_input:
         cp T_STR
         jr nz,.q
         call emit_strlit
-        EM3 0CDh,low RT_PSTR,high RT_PSTR
+        EMCALL RT_PSTR
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.semi
         ld c,0
         call next_tok
@@ -5844,20 +5916,18 @@ st_input:
         ld b,2
         ld hl,s_qm
         call emit_lit
-        EM3 0CDh,low RT_PSTR,high RT_PSTR
+        EMCALL RT_PSTR
 .var:   ld a,(ttype)
         cp T_ID
         jp nz,err_syntax
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         call next_tok
-        EM3 0CDh,low RT_INPUT,high RT_INPUT
+        EMCALL RT_INPUT
         ld a,(tmpk)
         call kind_type
         or a
         jr nz,.istr
-        EM3 0CDh,low RT_VAL,high RT_VAL
+        EMCALL RT_VAL
 .istr:  ld a,(tmpk)
         ld hl,(tmpv)
         jp emit_stv
@@ -5881,14 +5951,12 @@ st_dim:
         ld bc,16
         ldir
         call next_tok
-        ld a,'('
-        call expect_p
+        call open_paren
         call num_or_const
         inc de                  ; elements = max index + 1
         push de
         call next_tok
-        ld a,')'
-        call expect_p
+        call close_paren
         xor a
         ld (mapf),a
         ld a,(ttype)
@@ -5952,7 +6020,7 @@ st_dim:
         call emit_a
         ld hl,(mapcnt)
         call emit_w
-        EM3 0CDh,low RT_MDIM,high RT_MDIM
+        EMCALL RT_MDIM
         xor a
         ld (mapf),a
         jr .cm
@@ -6017,8 +6085,7 @@ prescan:                        ; records the SUB/FUNCTION signatures of the who
 .nw:    IFDEF ROMMODE
         cp K_SEGMENT
         jr nz,.adv
-        call next_tok
-        ld a,(ttype)
+        call next_tt
         cp T_NUM
         jr nz,.skip
         ld a,(tval)
@@ -6033,9 +6100,7 @@ reg_func:                       ; token = SUB/FUNCTION: creates the record with 
         inc a                   ; 1 = SUB, 2 = FUNCTION
         push af
         call next_tok
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         call find_func
         jp nc,err_dup2
         ld a,(nfunc)
@@ -6081,25 +6146,19 @@ reg_func:                       ; token = SUB/FUNCTION: creates the record with 
 .z:     ld (de),a               ; +16 defined, +17 +18 address, +19 +20 chain, +21 mask, +22 +23
         inc de
         djnz .z
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jp nz,.done
         call next_tok
 .pl:    ld a,')'
         call is_p
         jp z,.close
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld a,(npart)
         cp MAXPAR
         jr c,.pok
         ERR E_MANY
 .pok:   call save_lex           ; array parameter: name followed by "()"
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         ld a,0
         jr nz,.na
         inc a
@@ -6164,8 +6223,7 @@ reg_func:                       ; token = SUB/FUNCTION: creates the record with 
         ld a,(tmpk)
         or a
         jr z,.nn
-        ld a,'('
-        call is_p
+        call is_lp
         jp nz,err_syntax
         call next_tok
         ld a,')'
@@ -6226,8 +6284,7 @@ emit_args:                      ; HL = record; reads the arguments (also in pare
         xor a
         ld (ca_i),a
         ld (ca_paren),a
-        ld a,'('
-        call is_p
+        call is_lp
         jr nz,.l
         ld a,1
         ld (ca_paren),a
@@ -6240,8 +6297,7 @@ emit_args:                      ; HL = record; reads the arguments (also in pare
         jp nc,.done
         or a
         jr z,.first
-        ld a,','
-        call expect_p
+        call comma
 .first: ld de,22
         call ca_bit
         or a
@@ -6263,10 +6319,10 @@ emit_args:                      ; HL = record; reads the arguments (also in pare
         call rec_far
         cp 0FFh
         jr z,.pp
-        EM3 0CDh,low RT_SDUP,high RT_SDUP
+        EMCALL RT_SDUP
 .pp:
         ENDIF
-        EM1 0E5h                ; push hl
+        call emit_push                ; push hl
 .nx:    ld a,(ca_i)
         inc a
         ld (ca_i),a
@@ -6274,8 +6330,7 @@ emit_args:                      ; HL = record; reads the arguments (also in pare
 .done:  ld a,(ca_paren)
         or a
         jr z,.np
-        ld a,')'
-        call expect_p
+        call close_paren
 .np:    ld hl,(ca_rec)
         pop de
         ld a,e
@@ -6287,9 +6342,7 @@ emit_args:                      ; HL = record; reads the arguments (also in pare
         ret
 
 emit_arrarg:                    ; array argument: emits push base ; push number of elements
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld de,21
         call ca_bit
         ld b,a
@@ -6314,13 +6367,11 @@ emit_arrref:                    ; token = name: emits push base ; push number of
         ld a,c
         add a,3
         call emit_a
-        EM1 0E5h                ; push base
+        call emit_push                ; push base
         ld a,0DDh
         call emit_a
         ld a,6Eh
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,0DDh
         call emit_a
         ld a,66h
@@ -6328,7 +6379,7 @@ emit_arrref:                    ; token = name: emits push base ; push number of
         ld a,c
         inc a
         call emit_a
-        EM1 0E5h                ; push number of elements
+        call emit_push                ; push number of elements
         jr .end
 .glob:  call find_rec
         jp c,err_type
@@ -6353,21 +6404,14 @@ emit_arrref:                    ; token = name: emits push base ; push number of
         push bc
         ex de,hl
         ld a,21h                ; ld hl,base ; push hl
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM1 0E5h
+        call emit_jabs
+        call emit_push
         pop hl
         ld a,21h                ; ld hl,number ; push hl
-        push hl
-        call emit_a
-        pop hl
-        call emit_w
-        EM1 0E5h
+        call emit_jabs
+        call emit_push
 .end:   call next_tok           ; name
-        ld a,'('
-        call is_p
+        call is_lp
         ret nz
         call next_tok
         ld a,')'
@@ -6476,17 +6520,13 @@ emit_cleanup:                   ; HL = record: removes the arguments from the st
         ret
 
 st_call:
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld hl,tbuf              ; CALL FAR name: FAR is optional (the cross-segment call is automatic)
         ld de,s_far
         call str_eq
         jr nz,.nf
         call next_tok
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
 .nf:
         call find_func
         jp c,err_label
@@ -6521,9 +6561,7 @@ begin_func:                     ; token = name; C = 1 SUB / 2 FUNCTION
         ld a,h
         or l
         jp nz,err_syntax        ; cannot be nested
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         call find_func
         jp c,err_label
         ld (fcur),hl
@@ -6647,9 +6685,7 @@ begin_func:                     ; token = name; C = 1 SUB / 2 FUNCTION
         jr nz,.r
         inc a
 .r:     ld (tsuf),a
-        call resolve_var        ; creates the local result variable
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         cp 3
         jr z,.rs
         ld a,(tmpk)             ; integer: ld hl,0 ; save
@@ -6697,9 +6733,7 @@ end_func:                       ; C = 1 SUB / 2 FUNCTION
         inc a
 .r:     ld (tsuf),a
         push af
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         pop af
         or a
         jr nz,.str
@@ -6718,7 +6752,7 @@ end_func:                       ; C = 1 SUB / 2 FUNCTION
         ld a,(tmpk)
         ld hl,(tmpv)
         call emit_ldv
-        EM3 0CDh,low RT_SDUP,high RT_SDUP
+        EMCALL RT_SDUP
 .ret:   call emit_i             ; ld sp,ix ; pop ix ; ret
         db 5,0DDh,0F9h,0DDh,0E1h,0C9h
         ld a,(nstr)             ; frame size: 64 + 256 * local strings (operand = -frame)
@@ -6796,8 +6830,7 @@ st_shared:                      ; SHARED a, b$: the names stay global inside the
         ld de,0
         call loct_add
 .nx:    call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         ret nz
         call next_tok
         jr .l
@@ -6935,7 +6968,7 @@ st_select:
         jr z,.tmp
         call emit_i             ; string: 256-byte copy on the stack (stays valid for the whole block)
         db 7,0EBh,21h,0,0FFh,39h,0F9h,0EBh
-        EM3 0CDh,low RT_SCOPY,high RT_SCOPY
+        EMCALL RT_SCOPY
 .tmp:   ld a,(tmpf)
         or a
         jr z,.nt
@@ -6945,7 +6978,7 @@ st_select:
 .nt:    ld a,(tmpk)
         or a
         jr nz,.blk
-        EM1 0E5h                ; integer: push hl (the value stays on the stack for the whole block)
+        call emit_push                ; integer: push hl (the value stays on the stack for the whole block)
 .blk:   ld a,B_SEL
         call push_blk
         ld de,9
@@ -6974,11 +7007,11 @@ emit_seltest:                   ; compares selector (on the stack) with HL (CASE
         or a
         jr nz,.s
         EM2 0D1h,0D5h           ; pop de ; push de
-        EM3 0CDh,low RT_CMP,high RT_CMP
+        EMCALL RT_CMP
         ret
 .s:     call emit_i             ; DE = copy of the selector (SP), HL = CASE value
         db 6,0EBh,21h,0,0,39h,0EBh
-        EM3 0CDh,low RT_SCMP,high RT_SCMP
+        EMCALL RT_SCMP
         ret
 
 st_case:
@@ -7013,8 +7046,7 @@ st_case:
 .tl:    ld a,K_IS
         call is_kw
         jr nz,.val
-        call next_tok           ; IS op expr
-        ld a,(ttype)
+        call next_tt
         cp T_P
         jp nz,err_syntax
         ld a,(tval)
@@ -7037,8 +7069,7 @@ st_case:
         call want_sel
         call emit_seltest
         pop hl
-        ld a,0CDh
-        call emit_jabs          ; call b_xx
+        call emit_call
         EM2 7Ch,0B5h
         ld a,B_SEL
         call need_blk
@@ -7143,9 +7174,7 @@ st_const:
         ld hl,1
         call next_tok
 .pos:   ld (chfail),hl          ; segno (1 = negativo)
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         ld de,(tval)
         ld hl,(chfail)
         ld a,l
@@ -7168,8 +7197,7 @@ st_const:
         inc hl
         ld (hl),d
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         ret nz
         call next_tok
         jr .l
@@ -7180,32 +7208,25 @@ st_stop:
         jp emit_jabs
 
 st_randomize:
-        call expr
-        call want_int
+        call expr_i
         call emit_i             ; ld a,h ; or l ; jr nz,+1 ; inc hl ; ld (rndseed),hl
         db 8,7Ch,0B5h,20h,01h,23h,22h,low (RTRAM+2),high (RTRAM+2)
         ret
 
 st_sleep:
-        call expr
-        call want_int
-        EM3 0CDh,low RT_WAIT,high RT_WAIT
+        call expr_i
+        EMCALL RT_WAIT
         ret
 
 two_ints:                       ; a, b -> DE = a, HL = b
-        call expr
-        call want_int
-        EM1 0E5h
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call eip
+        call cei
         EM1 0D1h
         ret
 
 st_vpoke:
         call two_ints
-        EM3 0CDh,low RT_VPOKE,high RT_VPOKE
+        EMCALL RT_VPOKE
         ret
 
 st_out: call two_ints
@@ -7229,121 +7250,81 @@ st_color:
         jp z,st_colsprs
 .n:     call expr
         call want_int
-        EM1 0E5h
-        ld a,','
-        call is_p
+        call emit_push
+        call is_comma
         jr nz,.nobg
         call next_tok
-        call expr
-        call want_int
-        ld a,','
-        call is_p
+        call expr_i
+        call is_comma
         jr nz,.go
         call next_tok           ; third value: border color (H = border + 1)
-        EM1 0E5h
-        call expr
-        call want_int
+        call emit_push
+        call expr_i
         call emit_i             ; ld a,l ; inc a ; pop hl ; ld h,a
         db 4,7Dh,3Ch,0E1h,67h
         jr .go
 .nobg:  call emit_i             ; sfondo invariato: ld a,(BAKCLR) ; ld l,a ; ld h,0
         db 6,3Ah,low 0F3EAh,high 0F3EAh,6Fh,26h,0
 .go:    EM1 0D1h
-        EM3 0CDh,low RT_COLOR,high RT_COLOR
+        EMCALL RT_COLOR
         ret
 
 st_colpal:                      ; COLOR = (n, r, g, b)  or  COLOR = RESTORE
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr nz,.rs
         call next_tok
         call st_palette
         jp close_paren
 .rs:    call next_tok
-        EM3 0CDh,low RT_PALINIT,high RT_PALINIT
+        EMCALL RT_PALINIT
         ret
 
 colspr_head:                    ; (n) = : piano in GX1
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
+        call next_open
+        call arg_GX1
         call close_paren
         ld a,'='
         jp expect_p
 
 st_colspr:                      ; COLOR SPRITE(n) = colore
         call colspr_head
-        call expr
-        call want_int
-        ld hl,GCOL
-        call emit_st
-        EM3 0CDh,low RT_SPRCOL,high RT_SPRCOL
+        call arg_GCOL
+        EMCALL RT_SPRCOL
         ret
 
 st_colsprs:                     ; COLOR SPRITE$(n) = colors per line
         call colspr_head
-        call expr
-        call want_str
-        EM3 0CDh,low RT_SPRCOLS,high RT_SPRCOLS
+        call expr_s
+        EMCALL RT_SPRCOLS
         ret
 
 st_vbank:
-        call expr
-        call want_int
-        EM3 0CDh,low RT_VBANK,high RT_VBANK
+        call expr_i
+        EMCALL RT_VBANK
         ret
 
 st_vfill:                       ; VFILL address, count, value
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-        EM3 0CDh,low RT_VFILL,high RT_VFILL
+        call arg_GX1
+        call carg_GY1
+        call carg_GX2
+        EMCALL RT_VFILL
         ret
 
 st_vwrite:                      ; VWRITE address, string
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_str
-        EM3 0CDh,low RT_VWRITE,high RT_VWRITE
+        call arg_GX1
+        call comma
+        call expr_s
+        EMCALL RT_VWRITE
         ret
 
 st_vdpset:                      ; VDP(n) = value
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
+        call next_open
+        call arg_GX1
         call close_paren
         ld a,'='
         call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        EM3 0CDh,low RT_VDPSET,high RT_VDPSET
+        call arg_GY1
+        EMCALL RT_VDPSET
         ret
 
 bi_base: ld hl,RT_BASE
@@ -7356,44 +7337,29 @@ bi_strig: ld hl,RT_STRIG
 bi_one: push hl
         call bi_arg_int
         pop hl
-        ld a,0CDh
-        call emit_jabs
-        xor a
-        ld (etype),a
-        ret
+        call emit_call
+        jp set_int
 
 bi_vread:                       ; VREAD$(address, count)
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call next_open
+        call arg_GX1
+        call cei
         call close_paren
-        EM3 0CDh,low RT_VREAD,high RT_VREAD
+        EMCALL RT_VREAD
         ld a,1
         ld (etype),a
         ret
 
 bi_ubound:                      ; UBOUND(array): maximum index (also for an array parameter)
-        call next_tok
-        call open_paren
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call next_open
+        call need_id
         call find_arrparam
         jr c,.glob
         ld c,l                  ; ld l,(ix+d) ; ld h,(ix+d+1) ; dec hl
         ld a,0DDh
         call emit_a
         ld a,6Eh
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,0DDh
         call emit_a
         ld a,66h
@@ -7425,13 +7391,11 @@ bi_ubound:                      ; UBOUND(array): maximum index (also for an arra
         call emit_w
 .done:  call next_tok
         call close_paren
-        xor a
-        ld (etype),a
-        ret
+        jp set_int
 
 bi_vpeek:
         call bi_arg_int
-        EM3 0CDh,low RT_VPEEK,high RT_VPEEK
+        EMCALL RT_VPEEK
         ret
 bi_inp: call bi_arg_int
         call emit_i             ; ld c,l ; in a,(c) ; ld l,a ; ld h,0
@@ -7483,16 +7447,11 @@ emit_map:                       ; HL = &variabile, DE = routine: emette ld hl,(v
 emit_xy_raw:                    ; "(x, y)" without conversion: evaluates and stores into (DE) and (BC)
         push bc
         push de
-        ld a,'('
-        call expect_p
-        call expr
-        call want_int
+        call open_paren
+        call expr_i
         pop hl
         call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
+        call cei
         pop hl
         call emit_st
         ld a,')'
@@ -7504,12 +7463,10 @@ emit_defcol:                    ; GCOL = -1 (colore corrente)
         ret
 
 emit_optcol:                    ; ", colore" facoltativo -> GCOL
-        ld a,','
-        call is_p
+        call is_comma
         ret nz
         call next_tok
-        call expr
-        call want_int
+        call expr_i
         ld hl,GCOL
         jp emit_st
 
@@ -7561,9 +7518,7 @@ parse_op:                       ; operatore logico -> ld a,n ; ld (GOP),a  (PSET
         ld a,(de)
         ld c,a
 .ok:    ld a,3Eh
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,32h
         call emit_a
         ld hl,GOP
@@ -7610,9 +7565,7 @@ st_data:                        ; DATA items: block in the code (jp past, items,
         call is_p
         jr nz,.num
         call next_tok
-        ld a,(ttype)
-        cp T_NUM
-        jp nz,err_syntax
+        call need_num
         xor a
         call emit_a
         ld hl,(tval)
@@ -7653,8 +7606,7 @@ st_data:                        ; DATA items: block in the code (jp past, items,
         dec b
         jr .cp
 .nx:    call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.end
         call next_tok
         jr .it
@@ -7680,14 +7632,10 @@ st_read:                        ; READ variabile[, variabile...]
         cp T_ID
         jp nz,err_syntax
         call save_lex
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr z,.arr
         call restore_lex
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         call next_tok
         ld a,(tmpk)
         call kind_type
@@ -7700,7 +7648,7 @@ st_read:                        ; READ variabile[, variabile...]
         call arr_elem
         ld a,(etype)
         push af
-        EM1 0E5h
+        call emit_push
         pop af
         push af
         call emit_read
@@ -7711,7 +7659,7 @@ st_read:                        ; READ variabile[, variabile...]
         call emit_i
         db 5,7Dh,12h,13h,7Ch,12h
         jr .more
-.astr:  EM3 0CDh,low RT_SCOPY,high RT_SCOPY
+.astr:  EMCALL RT_SCOPY
 .more:  ld a,','
         call is_p
         ret nz
@@ -7724,7 +7672,7 @@ emit_read:                      ; A = 0/1: ld a,n ; call RT_READ
         call emit_a
         pop af
         call emit_a
-        EM3 0CDh,low RT_READ,high RT_READ
+        EMCALL RT_READ
         ret
 
 st_restore:                     ; RESTORE [etichetta]
@@ -7735,27 +7683,19 @@ st_restore:                     ; RESTORE [etichetta]
         jr .go
 .lab:   ld a,21h
         call jump_target
-        EM3 0CDh,low RT_RESTORE,high RT_RESTORE
+        EMCALL RT_RESTORE
         ret
-.go:    EM3 0CDh,low RT_RESTORE,high RT_RESTORE
+.go:    EMCALL RT_RESTORE
         ret
 
 st_beep:
-        EM3 0CDh,low RT_BEEP,high RT_BEEP
+        EMCALL RT_BEEP
         ret
 
 st_sound:                       ; SOUND register, value
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        EM3 0CDh,low RT_SOUND,high RT_SOUND
+        call arg_GX1
+        call carg_GY1
+        EMCALL RT_SOUND
         ret
 
 st_play:                        ; PLAY voce1$[, voce2$[, voce3$]]
@@ -7763,16 +7703,14 @@ st_play:                        ; PLAY voce1$[, voce2$[, voce3$]]
         db 12,21h,0,0,22h,low PLV,high PLV,22h,low PLV+2,high PLV+2,22h,low PLV+4,high PLV+4
         ld hl,PLV
 .l:     push hl
-        call expr
-        call want_str
+        call expr_s
         pop hl
         push hl
         call emit_st
         pop hl
         inc hl
         inc hl
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         push hl
         call next_tok
@@ -7783,7 +7721,7 @@ st_play:                        ; PLAY voce1$[, voce2$[, voce3$]]
         add hl,de
         jp z,err_syntax
         jr .l
-.go:    EM3 0CDh,low RT_PLAY,high RT_PLAY
+.go:    EMCALL RT_PLAY
         ret
 
 st_print:                       ; PRINT [#n,] items
@@ -7796,9 +7734,8 @@ st_print:                       ; PRINT [#n,] items
 
 sel_file:                       ; "#n," -> RT_OUTSEL
         call next_tok
-        call expr
-        call want_int
-        EM3 0CDh,low RT_OUTSEL,high RT_OUTSEL
+        call expr_i
+        EMCALL RT_OUTSEL
         ld a,','
         jp expect_p
 
@@ -7818,26 +7755,25 @@ st_write:                       ; WRITE [#n,] items
         ld a,(etype)
         or a
         jr nz,.s
-        EM3 0CDh,low RT_WINT,high RT_WINT
+        EMCALL RT_WINT
         jr .nx
-.s:     EM3 0CDh,low RT_WSTR,high RT_WSTR
+.s:     EMCALL RT_WSTR
 .nx:    ld a,','
         call is_p
         jr nz,.end
         ld b,1
         ld hl,s_comma
         call emit_lit
-        EM3 0CDh,low RT_PSTR,high RT_PSTR
+        EMCALL RT_PSTR
         call next_tok
         jr .l
-.end:   EM3 0CDh,low RT_PNL,high RT_PNL
+.end:   EMCALL RT_PNL
         jp emit_outreset
 s_comma: db ","
 
 st_open:                        ; OPEN name$ FOR INPUT|OUTPUT|APPEND AS [#]n
-        call expr
-        call want_str
-        EM1 0E5h
+        call expr_s
+        call emit_push
         call emit_i             ; record length = 128
         db 6,21h,80h,0,22h,low GX2,high GX2
         ld a,K_FOR
@@ -7850,9 +7786,7 @@ st_open:                        ; OPEN name$ FOR INPUT|OUTPUT|APPEND AS [#]n
         ld a,K_INPUT
         call is_kw
         jr z,.m
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld hl,tbuf
         ld de,s_output
         call str_eq
@@ -7878,9 +7812,7 @@ st_open:                        ; OPEN name$ FOR INPUT|OUTPUT|APPEND AS [#]n
         call emit_w
         ld hl,GY1
         call emit_st
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld hl,tbuf
         ld de,s_as
         call str_eq
@@ -7904,12 +7836,9 @@ st_open:                        ; OPEN name$ FOR INPUT|OUTPUT|APPEND AS [#]n
         call next_tok
         ld a,'='
         call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
+        call arg_GX2
 .nl:    EM1 0E1h
-        EM3 0CDh,low RT_OPEN,high RT_OPEN
+        EMCALL RT_OPEN
         ret
 s_len:  db "LEN",0
 s_random: db "RANDOM",0
@@ -7929,51 +7858,42 @@ st_close:                       ; CLOSE [[#]n[, [#]m...]]
         call next_tok
 .e:     call expr
         call want_int
-        EM3 0CDh,low RT_CLOSE,high RT_CLOSE
-        ld a,','
-        call is_p
+        EMCALL RT_CLOSE
+        call is_comma
         ret nz
         call next_tok
         jr .l
 
 st_kill:
-        call expr
-        call want_str
-        EM3 0CDh,low RT_KILL,high RT_KILL
+        call expr_s
+        EMCALL RT_KILL
         ret
 
 bi_eof:                         ; EOF(n)
         call bi_arg_int
-        EM3 0CDh,low RT_FEOF,high RT_FEOF
+        EMCALL RT_FEOF
         ret
 
 st_finput:                      ; INPUT #n, var[, var...]
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
+        call arg_GX1
+        call comma
 .l:     ld a,(ttype)
         cp T_ID
         jp nz,err_syntax
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         call next_tok
         EM3 2Ah,low GX1,high GX1
-        EM3 0CDh,low RT_FINPUT,high RT_FINPUT
+        EMCALL RT_FINPUT
         ld a,(tmpk)
         call kind_type
         or a
         jr nz,.s
-        EM3 0CDh,low RT_VAL,high RT_VAL
+        EMCALL RT_VAL
 .s:     ld a,(tmpk)
         ld hl,(tmpv)
         call emit_stv
-        ld a,','
-        call is_p
+        call is_comma
         ret nz
         call next_tok
         jr .l
@@ -7984,38 +7904,28 @@ st_lineinput:                   ; LINE INPUT [#n,] var$
         call is_p
         jr nz,.kb
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call arg_GX1
+        call comma
+        call need_id
+        call resolve_st
         call next_tok
         EM3 2Ah,low GX1,high GX1
-        EM3 0CDh,low RT_FLINE,high RT_FLINE
+        EMCALL RT_FLINE
         jr .st
 .kb:    ld a,(ttype)
         cp T_STR
         jr nz,.v
         call emit_strlit        ; prompt facoltativo
-        EM3 0CDh,low RT_PSTR,high RT_PSTR
+        EMCALL RT_PSTR
         call next_tok
         ld a,';'
         call expect_p
 .v:     ld a,(ttype)
         cp T_ID
         jp nz,err_syntax
-        call resolve_var
-        ld (tmpk),a
-        ld (tmpv),hl
+        call resolve_st
         call next_tok
-        EM3 0CDh,low RT_INPUT,high RT_INPUT
+        EMCALL RT_INPUT
 .st:    ld a,(tmpk)
         call kind_type
         or a
@@ -8026,9 +7936,7 @@ st_lineinput:                   ; LINE INPUT [#n,] var$
         jp emit_stv
 
 st_set:                         ; SET PAGE visibile[, attiva]  |  SET SCROLL x, y
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld hl,tbuf
         ld de,s_page
         call str_eq
@@ -8038,35 +7946,20 @@ st_set:                         ; SET PAGE visibile[, attiva]  |  SET SCROLL x, 
         call str_eq
         jp nz,err_syntax
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        EM3 0CDh,low RT_SCROLL,high RT_SCROLL
+        call arg_GX1
+        call carg_GY1
+        EMCALL RT_SCROLL
         ret
 .page:  call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GX1
+        call is_comma
         jr nz,.same
         call next_tok
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
+        call arg_GY1
         jr .go
 .same:  call emit_i             ; pagina attiva = visibile
         db 6,2Ah,low GX1,high GX1,22h,low GY1,high GY1
-.go:    EM3 0CDh,low RT_SETPAGE,high RT_SETPAGE
+.go:    EMCALL RT_SETPAGE
         ret
 s_page: db "PAGE",0
 dlast:  dw 0
@@ -8083,12 +7976,10 @@ st_copy:                        ; COPY (x1,y1)-(x2,y2)[, pagina] TO (x3,y3)[, pa
         call emit_xy_raw
         call emit_i             ; pagine = -1 (attiva)
         db 9,21h,0FFh,0FFh,22h,low CSP,high CSP,22h,low CDP,high CDP
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.to
         call next_tok
-        call expr
-        call want_int
+        call expr_i
         ld hl,CSP
         call emit_st
 .to:    ld a,K_TO
@@ -8096,38 +7987,31 @@ st_copy:                        ; COPY (x1,y1)-(x2,y2)[, pagina] TO (x3,y3)[, pa
         ld de,CDX
         ld bc,CDY
         call emit_xy_raw
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.op                ; pagina omessa
-        call expr
-        call want_int
+        call expr_i
         ld hl,CDP
         call emit_st
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
 .op:    call next_tok
         call parse_op
-        EM3 0CDh,low RT_COPY,high RT_COPY
+        EMCALL RT_COPY
         jp emit_gopclr
-.go:    EM3 0CDh,low RT_COPY,high RT_COPY
+.go:    EMCALL RT_COPY
         ret
 
 st_screen:
-        call expr
-        call want_int
-        EM3 0CDh,low RT_SCREEN,high RT_SCREEN
-        ld a,','
-        call is_p
+        call expr_i
+        EMCALL RT_SCREEN
+        call is_comma
         ret nz
         call next_tok           ; SCREEN modo, dimensione sprite (0 8x8, 1 8x8 x2, 2 16x16, 3 16x16 x2)
-        call expr
-        call want_int
-        EM3 0CDh,low RT_SPRSIZE,high RT_SPRSIZE
+        call expr_i
+        EMCALL RT_SPRSIZE
         ret
 
 st_pset:
@@ -8142,14 +8026,12 @@ pset_common:
         call emit_xy
         call emit_defcol
         call emit_optcol
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
         call parse_op
         pop hl
-        ld a,0CDh
-        call emit_jabs
+        call emit_call
         jp emit_gopclr
 .go:    pop hl
         ld a,0CDh
@@ -8159,12 +8041,7 @@ st_circle:                      ; CIRCLE (x,y), r[, color[, start[, end[, aspect
         ld de,GX1
         ld bc,GY1
         call emit_xy
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
+        call carg_GX2
         ld a,(usewin)
         or a
         jr z,.nw
@@ -8174,58 +8051,42 @@ st_circle:                      ; CIRCLE (x,y), r[, color[, start[, end[, aspect
 .nw:    call emit_defcol
         call emit_i             ; start = 0, end = 360, aspect = 100, GFLG = 0
         db 22,21h,0,0,22h,low GY2,high GY2,21h,68h,1,22h,low CEND,high CEND,21h,64h,0,22h,low CASP,high CASP,0AFh,32h,low GFLG,high GFLG
-        ld a,','
-        call is_p
+        call is_comma
         jp nz,.go
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.arc               ; colore omesso
-        call expr
-        call want_int
-        ld hl,GCOL
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GCOL
+        call is_comma
         jp nz,.go
 .arc:   call emit_i             ; GFLG = 1 (arco/ellisse)
         db 5,3Eh,1,32h,low GFLG,high GFLG
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.end               ; start omitted
-        call expr
-        call want_int
-        ld hl,GY2
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GY2
+        call is_comma
         jr nz,.go
 .end:   call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.asp               ; end omitted
-        call expr
-        call want_int
+        call expr_i
         ld hl,CEND
         call emit_st
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
 .asp:   call next_tok
-        call expr
-        call want_int
+        call expr_i
         ld hl,CASP
         call emit_st
-.go:    EM3 0CDh,low RT_GCIRCLE,high RT_GCIRCLE
+.go:    EMCALL RT_GCIRCLE
         ret
 
 st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  LINE INPUT [#n,] var$
         ld a,K_INPUT
         call is_kw
         jp z,st_lineinput
-        ld a,'('
-        call is_p
+        call is_lp
         jr nz,.cur
         ld de,GX1
         ld bc,GY1
@@ -8241,27 +8102,18 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         call emit_defcol
         call emit_i             ; GFLG = 0
         db 4,0AFh,32h,low GFLG,high GFLG
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.flag              ; colore omesso: ", , B"
-        call expr
-        call want_int
-        ld hl,GCOL
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GCOL
+        call is_comma
         jr nz,.go
 .flag:  call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.op                ; ", colore, , operatore"
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld a,(tbuf)
         cp 'B'
         jp nz,err_syntax
@@ -8276,22 +8128,19 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         jp nz,err_syntax
         ld c,2                  ; BF
 .setf:  ld a,3Eh                ; ld a,n ; ld (GFLG),a
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,32h
         call emit_a
         ld hl,GFLG
         call emit_w
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
 .op:    call next_tok
         call parse_op
-        EM3 0CDh,low RT_GLINE,high RT_GLINE
+        EMCALL RT_GLINE
         jp emit_gopclr
-.go:    EM3 0CDh,low RT_GLINE,high RT_GLINE
+.go:    EMCALL RT_GLINE
         ret
 
 st_paint:                       ; PAINT (x,y)[, colore[, bordo]]
@@ -8302,27 +8151,23 @@ st_paint:                       ; PAINT (x,y)[, colore[, bordo]]
         call emit_i             ; border = -1 (like the color)
         db 6,21h,0FFh,0FFh,22h,low GX2,high GX2
         call emit_optcol
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-.go:    EM3 0CDh,low RT_PAINT,high RT_PAINT
+        call arg_GX2
+.go:    EMCALL RT_PAINT
         ret
 
 s_spritedol: db "SPRITE$",0
 s_vdp:  db "VDP",0
 s_far:  db "FAR",0
+s_isr:  db "ISR",0
+s_off:  db "OFF",0
 s_mapper: db "MAPPER",0
 s_sw:   db "S",0
 
 arr_ref_stmt:                   ; integer array (with or without "()") -> ARRB, ARRC
-        ld a,(ttype)
-        cp T_ID
-        jp nz,err_syntax
+        call need_id
         ld a,(tsuf)
         or a
         jp nz,err_type
@@ -8343,26 +8188,22 @@ st_get:                         ; GET (x1,y1)-(x2,y2), array   |   GET #n [, rec
         ld de,GX2
         ld bc,GY2
         call emit_xy
-        ld a,','
-        call expect_p
+        call comma
         call arr_ref_stmt
-        EM3 0CDh,low RT_GGET,high RT_GGET
+        EMCALL RT_GGET
         ret
 
 st_gput:                        ; PUT (x,y), array[, PSET|PRESET|AND|OR|XOR]
         ld de,GX1
         ld bc,GY1
         call emit_xy
-        ld a,','
-        call expect_p
+        call comma
         call arr_ref_stmt
         call emit_i             ; default action XOR
         db 5,3Eh,4,32h,low GFLG,high GFLG
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
-        call next_tok
-        ld a,(ttype)
+        call next_tt
         cp T_KW
         jp nz,err_syntax
         ld a,(tval)
@@ -8382,21 +8223,19 @@ st_gput:                        ; PUT (x,y), array[, PSET|PRESET|AND|OR|XOR]
         cp K_XOR
         jp nz,err_syntax
 .set:   ld a,3Eh                ; ld a,n ; ld (GFLG),a
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,32h
         call emit_a
         ld hl,GFLG
         call emit_w
         call next_tok
-.go:    EM3 0CDh,low RT_GPUT,high RT_GPUT
+.go:    EMCALL RT_GPUT
         ret
 
 st_view:                        ; VIEW (x1,y1)-(x2,y2)  or  VIEW (window = full screen)
         call at_send
         jr nz,.args
-        EM3 0CDh,low RT_VIEWR,high RT_VIEWR
+        EMCALL RT_VIEWR
         ret
 .args:  ld de,GX1
         ld bc,GY1
@@ -8406,13 +8245,13 @@ st_view:                        ; VIEW (x1,y1)-(x2,y2)  or  VIEW (window = full 
         ld de,GX2
         ld bc,GY2
         call emit_xy_raw
-        EM3 0CDh,low RT_VIEW,high RT_VIEW
+        EMCALL RT_VIEW
         ret
 
 st_window:                      ; WINDOW [SCREEN] (x1,y1)-(x2,y2)  or  WINDOW (coordinates = pixels)
         call at_send
         jr nz,.args
-        EM3 0CDh,low RT_WINRES,high RT_WINRES
+        EMCALL RT_WINRES
         ret
 .args:  ld c,0                  ; 1 with SCREEN: y axis downward
         ld a,K_SCREEN
@@ -8423,9 +8262,7 @@ st_window:                      ; WINDOW [SCREEN] (x1,y1)-(x2,y2)  or  WINDOW (c
         call next_tok
         pop bc
 .n1:    ld a,3Eh                ; ld a,n ; ld (GFLG),a
-        call emit_a
-        ld a,c
-        call emit_a
+        call emit_a_c
         ld a,32h
         call emit_a
         ld hl,GFLG
@@ -8438,41 +8275,30 @@ st_window:                      ; WINDOW [SCREEN] (x1,y1)-(x2,y2)  or  WINDOW (c
         ld de,GX2
         ld bc,GY2
         call emit_xy_raw
-        EM3 0CDh,low RT_WINDOW,high RT_WINDOW
+        EMCALL RT_WINDOW
         ret
 
 st_draw:                        ; DRAW "comandi"
-        call expr
-        call want_str
-        EM3 0CDh,low RT_DRAW,high RT_DRAW
+        call expr_s
+        EMCALL RT_DRAW
         ret
 
 bi_coll:                        ; COLLISION: -1 if two sprites have touched
-        call next_tok
-        ld a,'('
-        call is_p
+        call next_lp
         jr nz,.nop
         call next_tok
-        ld a,')'
-        call expect_p
-.nop:   EM3 0CDh,low RT_COLL,high RT_COLL
-        xor a
-        ld (etype),a
-        ret
+        call close_paren
+.nop:   EMCALL RT_COLL
+        jp set_int
 
 st_sprdef:                      ; SPRITE$(n) = pattern
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
+        call next_open
+        call arg_GX1
         call close_paren
         ld a,'='
         call expect_p
-        call expr
-        call want_str
-        EM3 0CDh,low RT_SPRDEF,high RT_SPRDEF
+        call expr_s
+        EMCALL RT_SPRDEF
         ret
 
 st_put:                         ; PUT SPRITE plane, (x,y)[, color[, pattern]]  or  PUT (x,y), array[, action]  |  PUT #n [, record]
@@ -8483,12 +8309,8 @@ st_put:                         ; PUT SPRITE plane, (x,y)[, color[, pattern]]  o
         call is_kw
         jp nz,st_gput
         call next_tok
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GX1
+        call is_comma
         jr z,.pt
         call emit_i             ; PUT SPRITE plane: the sprite is hidden at (0,214), outside 192 and 212 lines
         db 6,21h,0,0,22h,low GX2,high GX2
@@ -8502,71 +8324,38 @@ st_put:                         ; PUT SPRITE plane, (x,y)[, color[, pattern]]  o
 .def:   call emit_defcol
         call emit_i             ; pattern = -1 (like the plane number)
         db 6,21h,0FFh,0FFh,22h,low GY1,high GY1
-        ld a,','
-        call is_p
+        call is_comma
         jr nz,.go
         call next_tok
-        ld a,','
-        call is_p
+        call is_comma
         jr z,.pat               ; colore omesso
-        call expr
-        call want_int
-        ld hl,GCOL
-        call emit_st
-        ld a,','
-        call is_p
+        call arg_GCOL
+        call is_comma
         jr nz,.go
 .pat:   call next_tok
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-.go:    EM3 0CDh,low RT_SPRPUT,high RT_SPRPUT
+        call arg_GY1
+.go:    EMCALL RT_SPRPUT
         ret
 
 st_palette:                     ; PALETTE [n, rosso, verde, blu]
         call at_send
         jr nz,.args
-        EM3 0CDh,low RT_PALINIT,high RT_PALINIT
+        EMCALL RT_PALINIT
         ret
 .args:  call expr
         call want_int
         ld hl,GX1
         call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GX2
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY2
-        call emit_st
-        EM3 0CDh,low RT_PALETTE,high RT_PALETTE
+        call carg_GY1
+        call carg_GX2
+        call carg_GY2
+        EMCALL RT_PALETTE
         ret
 
 bi_point:                       ; POINT(x, y) -> color (-1 outside the screen)
-        call next_tok
-        call open_paren
-        call expr
-        call want_int
-        ld hl,GX1
-        call emit_st
-        ld a,','
-        call expect_p
-        call expr
-        call want_int
-        ld hl,GY1
-        call emit_st
+        call next_open
+        call arg_GX1
+        call carg_GY1
         call close_paren
         ld a,(usewin)
         or a
@@ -8577,10 +8366,8 @@ bi_point:                       ; POINT(x, y) -> color (-1 outside the screen)
         ld hl,GY1
         ld de,RT_WY
         call emit_map
-.nw:    EM3 0CDh,low RT_GPOINT,high RT_GPOINT
-        xor a
-        ld (etype),a
-        ret
+.nw:    EMCALL RT_GPOINT
+        jp set_int
 
 st_wend:
         ld a,B_WHILE

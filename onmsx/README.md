@@ -93,7 +93,7 @@ Stage 27 (debugger with variables, multi-file cartridges, project directory):
   right file, misplaced OPTION and SEGMENT = error 13. The ROM's FCB is saved in `FCBSV` while a source is being read and the DMA goes back to `OUT0`.
 - MSX-DOS 2: the tools are opened from the `SPBHOME` directory (`open_tool`), work takes place in `SPBPROJ` (`cd_proj`); `rt_cdhome` in the runtime and `cd_home` before
   reloading the editor or `QBCR`. With DOS 1 nothing changes.
-- The tables of the .COM compiler have moved by 100h (`LABT 3E00h`, `SRC 4E00h`): the maximum source is now about 12.5 KB (15 KB for cartridges).
+- The tables of the .COM compiler now sit at `LABT 3C00h` and the source at `SRC 4AE0h` (after the size optimizations of November 2026: shared emit routines, packed keyword tables with the last letter flagged by bit 7): the maximum source is about 13.5 KB for .COM, BIN and cartridges (cartridge sources are read first by QBC.COM, so its limit applies). QBC.COM is 14990 bytes; about 110 bytes are left below `LABT`.
 - `zrun.py`: file opening now follows the contents of the FCB (like the real DOS).
 
 Stage 28 (.BIN segments, single OPTION TARGET, BIN target):

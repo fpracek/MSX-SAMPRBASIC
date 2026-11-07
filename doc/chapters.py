@@ -248,7 +248,7 @@ CH('Errors and limits', [
                ['17', 'Assembler: syntax or operand'], ['18', 'Assembler: value or jump out of range'],
                ['19', 'Assembler: duplicate symbol or missing __ENDASM'], ['20', 'QASM.OVL not found']], [40, 440]),
     ('h', 'Limits'),
-    ('ul', ["Source: about 12.5 KB per file (15 KB for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.",
+    ('ul', ["Source: about 13.5 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.",
             "96 labels; 100 variables and arrays; 20 SUB/FUNCTION (8 parameters each); 24 nested blocks.",
             "Names significant to 11 characters; strings of 255 characters; integers from -32768 to 32767.",
             "In OPTION NUMBERED about 590 lines; three files open at the same time."]),

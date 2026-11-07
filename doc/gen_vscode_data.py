@@ -18,11 +18,11 @@ OUT = os.path.join(ROOT, 'vscode')
 
 
 def table(src, label):
-    m = re.search(label + r':\s*(db .*?)(?=\n\w|\n\s*dw|\n\s*;)', src, re.S)
+    m = re.search(label + r':\s*((?:db|dc) .*?)(?=\n\w|\n\s*dw|\n\s*;)', src, re.S)
     words = []
     for ln in m.group(1).split('\n'):
         ln = ln.strip()
-        if not ln.startswith('db'):
+        if not ln.startswith(("db", "dc")):
             continue
         words += re.findall(r'"([A-Z$_0-9]+)"', ln)
     return words

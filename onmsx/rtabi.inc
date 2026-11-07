@@ -130,6 +130,13 @@ RT_TARGET equ RTB+(0268h-0100h)             ; byte: cartridge type (1 ROM16, 2 R
 RT_DBG    equ RT_TARGET+1       ; jp rt_dbg: debugger hook (OPTION DEBUG)
 RT_STAMP  equ RT_DBG+5          ; 20 bytes: date, time and variant of the build (the .COM compiler compares them)
 RT_STAMPLEN equ 20
+RT_STRING equ RT_STAMP+RT_STAMPLEN   ; jp rt_string: STRING$/SPACE$ (DE = count, HL = character)
+RT_HEX    equ RT_STRING+3            ; jp rt_hex
+RT_INSTR  equ RT_STRING+6            ; jp rt_instr
+RT_ONINT  equ RT_STRING+9            ; jp rt_onint: ON INTERVAL n CALL (HL = frames, DE = thunk)
+RT_ONISR  equ RT_STRING+12           ; jp rt_onisr: ON INTERVAL n ISR
+RT_INTEN  equ RT_STRING+15           ; jp rt_inten: INTERVAL ON/OFF (A = 1/0)
+RT_POLL   equ RT_STRING+18           ; jp rt_poll: called at loop ends
 RT_SIZE   equ RT_DBG+3          ; word: size of the runtime image (read by the .COM compiler without reading the whole file)
         IFDEF BINMODE
 RTRAM     equ 0D000h            ; BIN: runtime RAM and program data above the image
@@ -252,11 +259,20 @@ MJT       equ RTRAM+20Ch        ; table of the mapper routines (DOS 2)
 MALN      equ RTRAM+20Eh        ; segments taken from the top (without DOS 2)
 RAMSL     equ RTRAM+20Fh        ; ROM: RAM slot (page 3 = mapper)
 DBGP      equ RTRAM+210h        ; debugger: state block (at the top of the heap), 0 = not yet created
+ISCR      equ RTRAM+218h        ; INSTR scratch (2 bytes)
+IEN       equ RTRAM+21Ah        ; ON INTERVAL: enabled
+IBUSY     equ RTRAM+21Bh        ; handler running
+IMODE     equ RTRAM+21Ch        ; 0 = polled, 1 = interrupt
+IHK       equ RTRAM+21Dh        ; H.TIMI hook installed
+IPER      equ RTRAM+21Eh        ; period (word)
+INEXT     equ RTRAM+220h        ; next JIFFY / countdown (word)
+ITHK      equ RTRAM+222h        ; address of the thunk (word)
+IOLD      equ RTRAM+224h        ; saved H.TIMI (5 bytes)
 KUT       equ RTRAM+216h        ; JIFFY at the start of the wait for key release
 M2FLAG    equ RTRAM+214h        ; 0 = MSX1 (TMS9918: no R#14, no 80 columns), otherwise MSX2 or higher
 DBGT      equ RTRAM+212h        ; debugger: variable table (written by the program)
         IFDEF BINMODE
-DATA_BASE equ RTRAM+0220h
+DATA_BASE equ RTRAM+0230h
         ELSE
-DATA_BASE equ 0C2B0h
+DATA_BASE equ 0C2C0h
         ENDIF

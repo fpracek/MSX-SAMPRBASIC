@@ -213,7 +213,9 @@ export class SamprDebugSession extends DebugSession {
 
   /** Condition that tells segment `seg` from the others mapped in the same window: the first bytes at the address (code at 4000h-7FFFh is always there). */
   private bankCond(seg: number, addr: number): string {
-    if (addr < 0x8000) return "";
+    // Fixed area (4000h-7FFFh): the bank registers are not set yet while the start-up code runs, so the addresses may hold other code;
+    // the bytes of the statement tell (the first statement that "stopped by itself" at the start was such a false hit).
+    if (addr < 0x8000) return [...this.romBytes.subarray(this.romOffset(seg, addr), this.romOffset(seg, addr) + 4)].map((b, i) => `[peek ${addr + i}] == ${b}`).join(" && ");
     const mine = (n: number) => this.romBytes.subarray(this.romOffset(seg, addr), this.romOffset(seg, addr) + n);
     const others = new Set<number>(this.romMap!.stmts.filter((x) => x.seg !== seg && x.seg > 0).map((x) => x.seg));
     let n = 3;

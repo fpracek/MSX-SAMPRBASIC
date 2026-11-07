@@ -1,0 +1,22 @@
+' ON INTERVAL n CALL (polled), INTERVAL ON/OFF
+c = 0
+SUB tick
+  SHARED c
+  c = c + 1
+END SUB
+ON INTERVAL 5 CALL tick
+INTERVAL ON
+SLEEP 52
+INTERVAL OFF
+n1 = c
+PRINT n1 >= 9; n1 <= 11
+SLEEP 20
+PRINT c = n1
+c = 0
+INTERVAL ON
+t = TIMER
+DO
+  k = k + 1
+LOOP UNTIL TIMER - t >= 52
+INTERVAL OFF
+PRINT c >= 9; c <= 11

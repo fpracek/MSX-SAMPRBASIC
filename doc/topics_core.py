@@ -163,5 +163,27 @@ T('TIMER', C, ["TIMER"], "Video frame counter (1/50 or 1/60 of a second) read fr
 T('PEEK', C, ["PEEK(address)", "POKE address, value"], "PEEK reads a byte of memory; POKE writes it. 16-bit addresses (0 to 65535, also with equivalent negative values).",
   'POKE 50000, 77\nPRINT PEEK(50000)', ['VARPTR'])
 T('POKE', C, ["POKE address, value"], "Writes a byte to memory. See PEEK.", 'POKE 50000, 12\nPRINT PEEK(50000)', ['PEEK'])
+T(['DPEEK', 'DPOKE'], C, ["DPEEK(address)", "DPOKE address, value"], "DPEEK reads a 16-bit word (low byte first, as the Z80 stores it) and DPOKE writes one. Same cost as a single PEEK or POKE, so use them instead of two byte accesses for tables of words and for pointers.",
+  'DPOKE 50000, &H1234\nPRINT DPEEK(50000)\nPRINT PEEK(50000); PEEK(50001)', ['PEEK', 'POKE', 'MEMCOPY'])
+T(['MEMFILL', 'MEMCOPY'], C, ["MEMFILL address, count, value", "MEMCOPY source, destination, count"], "MEMFILL sets count bytes to value. MEMCOPY copies count bytes from source to destination and works also when the two areas overlap (it copies backwards when needed). A count of 0 does nothing. Both are compiled inline, with LDIR/LDDR, so they are as fast as hand-written assembly; the addresses must be in RAM. For the video memory see VFILL and VCOPY.",
+  'MEMFILL 50000, 100, 7\nMEMCOPY 50000, 50050, 100\nPRINT PEEK(50099)', ['POKE', 'DPOKE', 'VFILL', 'VCOPY'])
+T(['SHL', 'SHR'], C, ["value SHL count", "value SHR count"], "Shifts the 16-bit value left (SHL, same as multiplying by 2^count) or right (SHR, logical shift: the high bits are filled with zeros, so -1 SHR 1 is 32767). A count of 16 or more gives 0. Precedence: below + and - and above the comparisons, as in C: a SHL 2 + 1 means a SHL (2 + 1). Use parentheses when in doubt.",
+  'PRINT 1 SHL 4\nPRINT 255 SHR 4\nx = 3\nPRINT (x SHL 2) + 1', ['OPERATORS', 'AND', 'MOD'])
+T(['STRING$', 'SPACE$'], C, ["STRING$(count, character)", "SPACE$(count)"], "STRING$ builds a string of count equal characters; the character is a code (42) or a string (its first character is used). SPACE$ is the same with spaces. The count is clipped to 0-255; 0 gives the empty string.",
+  'PRINT STRING$(10, 45)\nPRINT STRING$(5, "*"); SPACE$(3); "|"', ['CHR$', 'LEFT$', 'LEN'])
+T('HEX$', C, ["HEX$(n)"], "Hexadecimal text of a 16-bit value, in capitals and without leading zeros: HEX$(255) is \"FF\", HEX$(0) is \"0\", HEX$(-1) is \"FFFF\".",
+  'PRINT HEX$(255)\nPRINT HEX$(&H1A2)\nPRINT HEX$(-1)', ['STR$', 'VAL'])
+T('INSTR', C, ["INSTR(string, searched)", "INSTR(start, string, searched)"], "Position (1 = first character) of the first occurrence of the searched string, starting at the given position (default 1); 0 if it is not found. The comparison is case sensitive. An empty searched string gives the start position, if it is inside the string.",
+  's$ = "hello world"\nPRINT INSTR(s$, "o")\nPRINT INSTR(6, s$, "o")\nPRINT INSTR(s$, "xyz")', ['MID$', 'LEFT$', 'LEN'])
+T(['ON INTERVAL', 'INTERVAL'], C, ["ON INTERVAL frames CALL sub", "ON INTERVAL frames ISR sub", "INTERVAL ON", "INTERVAL OFF"],
+  "Runs a SUB (without parameters) every given number of video frames (50 or 60 per second). Nothing runs until INTERVAL ON, and INTERVAL OFF stops it. Two flavours. "
+  "CALL: the SUB is run between statements, at the end of every loop (FOR/NEXT, WHILE/WEND, DO/LOOP, backward GOTO) and while SLEEP waits; it is safe, it can use everything, but it is as late as the loop that "
+  "polls it (a long statement delays it) and it never runs inside a long loop-free block. The ON INTERVAL statement must come in the source before the loops that should poll it (and, in a cartridge made of several files, "
+  "each file needs its own ON INTERVAL). The handler is never started while it is already running. "
+  "ISR (cartridges and BIN, not .COM): the SUB is run by the interrupt itself, exactly every n frames whatever the program is doing, with all the registers saved, so it is the way to play music. "
+  "Rules for an ISR SUB: it must be in segment 0 of a cartridge; use OUT 160/161 for the sound chip, never SOUND, PLAY or BEEP; do not touch the screen or the VDP (VPOKE, VFILL, PRINT, sprites...) if the main program does; "
+  "do not call routines that use the BIOS (INKEY$, STICK, STRIG, text input and output); plain arithmetic, arrays, PEEK/POKE, OUT and the SHARED variables are fine; keep it short, the interrupt has about 1/60 s. "
+  "Only one handler exists: a new ON INTERVAL replaces the previous one. The interrupt hook is restored when the program ends.",
+  'c = 0\nSUB tick\n  SHARED c\n  c = c + 1\nEND SUB\nON INTERVAL 10 CALL tick\nINTERVAL ON\nSLEEP 100\nINTERVAL OFF\nPRINT c', ['SLEEP', 'TIMER', 'OUT', 'SUB'])
 T('SLEEP', C, ["SLEEP frames"], "Waits for the given number of video frames (50 or 60 per second depending on the machine's standard).",
   'PRINT "wait"\nSLEEP 50\nPRINT "done"', ['TIMER'])
