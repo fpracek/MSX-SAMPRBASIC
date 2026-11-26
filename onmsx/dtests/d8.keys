@@ -1,0 +1,20 @@
+50 b
+51 6
+52 ENTER
+54 r
+62 e
+63 a(3)
+64 ENTER
+66 DUMP e1
+67 x
+68 e
+69 a
+70 ENTER
+72 DUMP e2
+73 x
+74 e
+75 a(12)
+76 ENTER
+78 DUMP e3
+79 x
+80 r

@@ -44,7 +44,7 @@ END SUB
 
 ## Quick start
 
-1. Copy the files of the [`dist/`](dist) folder to your MSX-DOS disk: `SAMPRBAS.COM` (editor), `QBC.COM` (compiler), `RT.BIN` (runtime) and, as needed, `RTD.BIN` (debugger), `QASM.OVL` (assembler), `QBCR.COM`+`RTROM.BIN` (cartridges), `QBCB.COM`+`RTBIN.BIN` (BIN programs), `HELP.TXT`+`HELP.IDX` (online help).
+1. Copy the files of the [`dist/`](dist) folder to your MSX-DOS disk: `SAMPRBAS.COM` (editor), `QBC.COM` (compiler), `RT.BIN` (runtime) and, as needed, `RTD.BIN` (debugger), `QASM.OVL` (assembler), `LIBX.OVL` (library functions such as MIN, SIN, MULDIV, UCASE$, ON KEY: needed by any program that uses them), `QBCR.COM`+`RTROM.BIN`+`LIBXR.OVL` (cartridges), `QBCB.COM`+`RTBIN.BIN`+`LIBXB.OVL` (BIN programs), `HELP.TXT`+`HELP.IDX` (online help).
 2. Start `SAMPRBAS MYPROG` (it opens `MYPROG.SPB`, or creates it with that name). Under MSX-DOS 2 you can give a path: `SAMPRBAS \GAMES\MYPROG`.
 3. Write your program and press **F5**. When the program ends the editor reopens; on a compile error the cursor is placed on the offending line.
 
@@ -113,7 +113,7 @@ cd editor && python etest.py        # editor (and many more: esel, emenu, ecom, 
 
 ## Known limits
 
-16-bit integers only (no floating point; an experimental implementation lives in the git tag `float-archive`). Source of about 13.5 KB per file (also for cartridges, which also allow 64 SUB/FUNCTIONs instead of 20), compiled program up to 16 KB (cartridges have several segments). BIN programs have no files, RAM mapper or debugger.
+16-bit integers only (no floating point; an experimental implementation lives in the git tag `float-archive`). Source of about 12.6 KB per file (also for cartridges, which also allow 64 SUB/FUNCTIONs instead of 20), compiled program up to 16 KB (cartridges have several segments). BIN programs have no files, RAM mapper or debugger.
 
 ---
 

@@ -10,13 +10,14 @@ T(['ASM', '__ASM', '__ENDASM', 'ASSEMBLER'], C, ["__ASM", "  Z80 instructions", 
   "or, in a jump, a BASIC label (`JP DONE`, `JP NZ,DONE`). JR and DJNZ only to local labels. Every register can be changed except IX "
   "(frame of SUB/FUNCTION) and the stack must be left balanced. The debugger does not stop inside the blocks. It also works in cartridges, in every file of a multi-file cartridge; code that must be always reachable (an interrupt routine) goes in file 000, the fixed segment. "
   "OPTION ASM as the first line makes the WHOLE file assembly (an assembler editor): the block ends at the end of the file, or at an optional __ENDASM; there are no BASIC variables or labels, the program starts at the first line and ends when the code runs off the end (or with `JP`/`RET` tricks of your own); DOS programs only, not cartridges. "
-  "Errors: 17 syntax/operand, 18 value or jump out of range, 19 duplicate symbol or missing __ENDASM, 20 QASM.OVL not found.",
+  "Errors: 17 syntax/operand, 18 value or jump out of range, 19 duplicate symbol or missing __ENDASM, 20 overlay (QASM.OVL, LIBX.OVL...) not found.",
   "count = 0\n__ASM\n  ld hl,(count)\n  inc hl\n  ld (count),hl\n__ENDASM\nPRINT count", ['VARPTR', 'OPTION'])
 T(['DEBUG', 'DEBUGGER'], C, ["OPTION DEBUG"],
   "Write `OPTION DEBUG` in the source and press F5: the program starts stopped at the first statement, in a text screen showing the current line, "
   "the global scalar variables with their value and the list of breakpoints. Keys: SPACE (or S, ENTER) runs one statement; R runs to the next "
   "breakpoint; B number ENTER sets or clears a breakpoint (ENTER alone = current line, 0 = clear them all); C clears all breakpoints; V next "
   "page of variables; E asks for a variable name (local, parameter, global, array element such as V(3) or N$) and shows its value; "
+  "M shows the VRAM of the program (.COM programs): 16 rows of 8 bytes with their ASCII, UP/DOWN scroll one row, LEFT/RIGHT one page, G asks for a hexadecimal address, N P C A S jump to the name, pattern, color, sprite attribute and sprite pattern tables computed from the VDP registers the program had set (shown at the bottom), Q or ESC go back; the screen of the debugger itself is hidden: what you see is the VRAM of your program. "
   "Q ends the program. Inside a SUB the local variables and parameters appear first with the > prefix. CTRL-STOP while running re-enters the debugger. "
   "The program screen stays intact. In cartridges `OPTION DEBUG` alone follows the lines only; `OPTION DEBUG GLOBALS` also shows the global variables and `OPTION DEBUG ALL` the local variables and parameters too (banked cartridges: ASCII8, ASCII16, KONAMI, SCC; the E command is not available). "
   "The tables go in the last segment, and the debugger takes about 2 KB of the fixed segment 0, so place `OPTION DEBUG` after the part of file 000 you do not need to follow: hooks are inserted only from that point and in all the other segments. Normal programs (without OPTION DEBUG) pay nothing.",
@@ -55,7 +56,7 @@ T(['ERRORS'], C, ["Error codes"],
   "17-20 inline assembler. The editor reopens with the cursor on the error line.",
   None, ['LIMITS'])
 T(['LIMITS'], C, ["Compiler limits"],
-  "Source about 13.5 KB per file (also in cartridges); program 16 KB; 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (64 in a cartridge; 8 parameters each, 64 in total; at most 64 routines outside the fixed segment); 29 local integers and 256 bytes per "
+  "Source about 12.6 KB per file (also in cartridges); program 16 KB; 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (64 in a cartridge; 8 parameters each, 64 in total; at most 64 routines outside the fixed segment); 29 local integers and 256 bytes per "
   "local string; 24 nested blocks; names significant to 11 characters; about 590 lines in OPTION NUMBERED; strings of 255 characters; integers from -32768 to 32767; "
   "open files: 3.",
   None, ['ERRORS'])
@@ -65,5 +66,5 @@ T(['MSX1', 'MSX2', 'COMPATIBILITY'], C, ["MSX1 / MSX2"],
   None, ['SCREEN'])
 T(['COM', 'ROM', 'COMPILING', 'F5'], C, ["F5, QBC.COM, NAME.COM / NAME.ROM"],
   "F5 saves the source, starts the QBC.COM compiler which writes NAME.COM, and runs it; at the end of the program you return to the editor. With OPTION TARGET you get "
-  "a NAME.ROM cartridge instead. Files needed on the disk: SAMPRBAS.COM, QBC.COM, RT.BIN (and RTD.BIN for debugging, QBCR.COM and RTROM.BIN for cartridges, QASM.OVL for __ASM).",
+  "a NAME.ROM cartridge instead. Files needed on the disk: SAMPRBAS.COM, QBC.COM, RT.BIN (and RTD.BIN for debugging, QBCR.COM, RTROM.BIN and LIBXR.OVL for cartridges, QBCB.COM, RTBIN.BIN and LIBXB.OVL for BIN programs, QASM.OVL for __ASM, LIBX.OVL for the library functions MIN, MAX, MULDIV, SIN, COS, SQR, BIT, ROL, ROR, UCASE$, LCASE$, LTRIM$, RTRIM$, BIN$, OCT$, INPUT$ and ON STRIG/KEY/SPRITE).",
   None, ['OPTION TARGET'])

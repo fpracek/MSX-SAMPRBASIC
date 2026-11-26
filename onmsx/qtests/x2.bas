@@ -1,2 +1,1 @@
-PRINT "a"
-PALETTE 1, 9, 0, 0
+PRINT MIN(3, 5); MIN(-4, 2); MIN(7, 7); MAX(3, 5); MAX(-4, -9); MAX(-32768, 32767)

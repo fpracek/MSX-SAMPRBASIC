@@ -380,7 +380,7 @@ dbg_query:                      ; E command: variable name (also A(3), N$) -> va
         ld (ix+D_VM),22
         ld c,0
         call dbg_vline
-        jr .wait
+        jp .wait
 .arr:   ld a,(iy+15)
         bit 7,a
         jr nz,.map
@@ -392,6 +392,7 @@ dbg_query:                      ; E command: variable name (also A(3), N$) -> va
         ld h,(ix+D_QX+2)
         ld e,(iy+14)
         ld d,(iy+15)
+        res 6,d                 ; (array of bytes: bit 14 = flag)
         or a
         sbc hl,de
         jr nc,.rng
@@ -400,6 +401,8 @@ dbg_query:                      ; E command: variable name (also A(3), N$) -> va
         ld a,(iy+11)
         cp '$'
         jr z,.es
+        bit 6,(iy+15)
+        jr nz,.ea               ; bytes: one per element
         add hl,hl               ; integers: 2 bytes per element
         jr .ea
 .es:    ld h,l                  ; strings: 256 bytes per element
@@ -418,6 +421,7 @@ dbg_query:                      ; E command: variable name (also A(3), N$) -> va
         call dbg_cat
         ld l,(iy+14)
         ld h,(iy+15)
+        res 6,h
         call dbg_udec
         ld a,21
         call dbg_row

@@ -1,0 +1,14 @@
+n = 0
+SUB hit
+  SHARED n
+  n = n + 1
+END SUB
+ON SPRITE CALL hit
+POKE &HF3E7, &H20
+FOR i = 1 TO 3 : NEXT i
+PRINT n
+FOR i = 1 TO 3 : NEXT i
+PRINT n
+POKE &HF3E7, &H20
+FOR i = 1 TO 3 : NEXT i
+PRINT n

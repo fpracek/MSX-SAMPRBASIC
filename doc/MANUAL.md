@@ -63,6 +63,7 @@ You need an MSX (MSX1 with at least 64 KB of RAM, or MSX2) with a disk drive and
 | RT.BIN | The runtime of the compiled program |
 | RTD.BIN | Runtime with debugger (for OPTION DEBUG) |
 | QASM.OVL | The inline assembler (for __ASM) |
+| LIBX.OVL, LIBXR.OVL, LIBXB.OVL | Library routines (MIN, MAX, MULDIV, SIN, COS, SQR, BIT, ROL, ROR, UCASE$, LCASE$, LTRIM$, RTRIM$, BIN$, OCT$, INPUT$, ON STRIG/KEY/SPRITE): for .COM, cartridges and BIN programs; needed only by the programs that use them |
 | QBCR.COM, RTROM.BIN, RTROMD.BIN | To produce ROM cartridges |
 | QBCB.COM, RTBIN.BIN | To produce BIN programs for MSX-BASIC |
 | HELP.TXT, HELP.IDX | The online help (optional) |
@@ -229,7 +230,7 @@ __ENDASM
 - A block can hold about 1900 bytes of machine code, data included: the assembler writes the bytes as text in a buffer of 8960 characters (error 18 when it is full). For a larger program split it in several blocks, or in SUBs.
 - All registers may be modified except **IX** (routine frame); the stack must be left balanced.
 - The debugger does not stop inside the blocks. It also works in cartridges.
-- Errors 17-20: syntax, value out of range, duplicate symbol / missing __ENDASM, QASM.OVL not found.
+- Errors 17-20: syntax, value out of range, duplicate symbol / missing __ENDASM, overlay file (QASM.OVL or LIBX.OVL) not found.
 
 ## The debugger
 
@@ -301,7 +302,7 @@ BLOAD "NAME.BIN",R
 
 ## Working directory (MSX-DOS 2)
 
-With MSX-DOS 2 (and Nextor) programs live in folders. The rule is simple: **the working directory is always that of the open file**, for normal programs and for cartridges. The source, the compiled program (.COM, .ROM) and the files read or written by the program live in the project folder; the tools (SAMPRBAS.COM, QBC.COM, RT.BIN, QASM.OVL...) stay in their own folder and are found automatically.
+With MSX-DOS 2 (and Nextor) programs live in folders. The rule is simple: **the working directory is always that of the open file**, for normal programs and for cartridges. The source, the compiled program (.COM, .ROM) and the files read or written by the program live in the project folder; the tools (SAMPRBAS.COM, QBC.COM, RT.BIN, QASM.OVL, LIBX.OVL...) stay in their own folder and are found automatically.
 
 - From the command line you can give a path: `SAMPRBAS \GAMES\TEST` enters GAMES and opens TEST.SPB (or creates it).
 - File > Open... shows the folders and you navigate through them; when you open a file the working directory is that of the file.
@@ -803,9 +804,10 @@ See also: `SUB`, `DIM`
 ```
 DIM name(n) [, name$(m) ...]
 DIM name(n) MAPPER
+DIM name(n) AS BYTE
 ```
 
-Declares arrays of integers or strings with indexes from 0 to n (so n+1 elements). Indexes are checked: out of range the program stops with an error. `UBOUND(a)` gives the last index. Arrays are passed to SUB and FUNCTION by writing `a()`. With MAPPER (only `.COM` and cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements.
+Declares arrays of integers or strings with indexes from 0 to n (so n+1 elements). Indexes are checked: out of range the program stops with an error. `UBOUND(a)` gives the last index. Arrays are passed to SUB and FUNCTION by writing `a()`. With MAPPER (only `.COM` and cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements. DIM name(n) AS BYTE makes an array of bytes: one byte per element instead of two, so it takes half the memory and is a little faster; each element holds 0-255 (a larger value keeps its low 8 bits, -1 gives 255). Byte arrays can be used everywhere an integer array can, except as a parameter of a SUB/FUNCTION (they cannot be passed) and with MAPPER; UBOUND, VARPTR, READ and SWAP work on them (SWAP only on 16-bit elements).
 
 Example:
 
@@ -1379,6 +1381,277 @@ PRINT INSTR(s$, "xyz")
 ```
 
 See also: `MID$`, `LEFT$`, `LEN`
+
+### MIN
+
+*Also:* `MAX`
+
+```
+MIN(a, b)
+MAX(a, b)
+```
+
+The smaller or the larger of two 16-bit signed values. The routine is added to the program (about 20 bytes) the first time it is used in a segment. MIN and MAX followed by a parenthesis are functions: a variable called MIN or MAX (without parenthesis) still works.
+
+Example:
+
+```basic
+PRINT MIN(3, 5); MAX(-4, -9)
+x = MAX(0, MIN(x, 255))
+```
+
+See also: `ABS`, `SGN`
+
+### MULDIV
+
+```
+MULDIV(a, b, c)
+```
+
+a * b / c computed with a 32-bit intermediate product, signed, truncated toward zero: no overflow in the multiplication as long as the result fits 16 bits. Use it for fixed-point and proportions (`MULDIV(x, 3, 5)`, `MULDIV(angle, 360, 256)`). c = 0 gives 0. About 100 bytes are added to the program the first time it is used in a segment.
+
+Example:
+
+```basic
+PRINT MULDIV(300, 200, 100)
+PRINT MULDIV(-7, 3, 2)
+PRINT MULDIV(25000, 3, 5)
+```
+
+See also: `SHL`, `OPERATORS`
+
+### SIN
+
+*Also:* `COS`
+
+```
+SIN(angle)
+COS(angle)
+```
+
+Sine and cosine with integers: the angle is in 256ths of a turn (64 = 90 degrees, 128 = 180; only the low 8 bits count, so negative angles and angles above 255 work) and the result is the function times 127, from -127 to 127. Multiply by a radius and shift: `x = cx + (r * COS(a)) SHR 7`, or use MULDIV. A table of 65 bytes plus about 40 of code is added to the program the first time SIN or COS is used in a segment.
+
+Example:
+
+```basic
+FOR a = 0 TO 255 STEP 32
+  PRINT a; SIN(a); COS(a)
+NEXT a
+```
+
+See also: `MULDIV`, `SHR`
+
+### SWAP
+
+```
+SWAP a, b
+```
+
+Exchanges the values of two integer variables or array elements of 16 bits (`SWAP x, y`, `SWAP v(i), v(j)`), also a variable with an element. Strings and arrays of bytes are not accepted.
+
+Example:
+
+```basic
+a = 5 : b = 9
+SWAP a, b
+PRINT a; b
+DIM v(3)
+v(1) = 1 : v(2) = 2
+SWAP v(1), v(2)
+PRINT v(1); v(2)
+```
+
+See also: `DIM`, `LET`
+
+### UCASE$
+
+*Also:* `LCASE$`
+
+```
+UCASE$(s$)
+LCASE$(s$)
+```
+
+A copy of the string with the letters A-Z in capitals (UCASE$) or in lower case (LCASE$). Characters that are not letters are unchanged.
+
+Example:
+
+```basic
+PRINT UCASE$("Hello World 1")
+PRINT LCASE$("Hello World 1")
+```
+
+See also: `LEFT$`, `INSTR`
+
+### LTRIM$
+
+*Also:* `RTRIM$`
+
+```
+LTRIM$(s$)
+RTRIM$(s$)
+```
+
+The string without its leading spaces (LTRIM$) or without its trailing spaces (RTRIM$).
+
+Example:
+
+```basic
+PRINT "[" + LTRIM$("  ab  ") + "]"
+PRINT "[" + RTRIM$("  ab  ") + "]"
+```
+
+See also: `MID$`, `LEN`
+
+### SQR
+
+```
+SQR(n)
+```
+
+Integer square root, rounded down (SQR(10) is 3); a negative value gives 0. About 55 bytes are added to the program the first time it is used in a segment.
+
+Example:
+
+```basic
+PRINT SQR(144); SQR(15)
+d = SQR(dx * dx + dy * dy)
+```
+
+See also: `MULDIV`, `SIN`
+
+### BIT
+
+*Also:* `ROL`, `ROR`
+
+```
+BIT(n, b)
+ROL(n, k)
+ROR(n, k)
+```
+
+BIT gives bit b (0 = lowest, taken modulo 16) of the 16-bit value n: 0 or 1. ROL and ROR rotate the 16 bits left or right by k places (modulo 16): the bits that leave on one side come back on the other. For plain shifts see SHL and SHR.
+
+Example:
+
+```basic
+PRINT BIT(5, 0); BIT(5, 1); BIT(5, 2)
+PRINT ROL(&H8001, 1)
+PRINT ROR(1, 1)
+```
+
+See also: `SHL`, `AND`
+
+### BIN$
+
+*Also:* `OCT$`
+
+```
+BIN$(n)
+OCT$(n)
+```
+
+The text of the 16-bit value in binary or in octal, without leading zeros (negative values are shown as 16 bits: BIN$(-1) is sixteen 1, OCT$(-1) is 177777). The counterpart of HEX$.
+
+Example:
+
+```basic
+PRINT BIN$(10); " "; OCT$(64); " "; HEX$(255)
+```
+
+See also: `HEX$`, `STR$`, `VAL`
+
+### INPUT$
+
+```
+INPUT$(n)
+```
+
+Waits until n keys have been pressed (without showing them) and returns them as a string; n is at most 255. Unlike INPUT it does not wait for ENTER.
+
+Example:
+
+```basic
+PRINT "Press 3 keys"
+k$ = INPUT$(3)
+PRINT k$
+```
+
+See also: `INKEY$`, `INPUT`
+
+### SPC
+
+```
+SPC(n)
+```
+
+n spaces, the same as SPACE$(n): `PRINT "a"; SPC(5); "b"`.
+
+Example:
+
+```basic
+PRINT "a"; SPC(5); "b"
+```
+
+See also: `SPACE$`
+
+### ON ERROR
+
+*Also:* `RESUME`, `ERR`, `ERROR`
+
+```
+ON ERROR GOTO label
+ON ERROR GOTO 0
+RESUME label
+ERR
+ERROR n
+```
+
+ON ERROR GOTO label: when a run-time error happens (subscript out of range, division by zero, file not found...) the program does not stop: it goes on at the label, ERR holds the number of the error (MSX-BASIC numbers: 4 out of DATA, 5 illegal function call, 7 out of string space, 9 subscript out of range, 11 division by zero, 13 type mismatch, 52 bad file number, 53 file not found, 54 bad file mode, 55 file already open, 57 disk or I/O error, 62 input past end). The handler ends with RESUME label, which re-enables the trap and continues at the label; an error inside the handler, before RESUME, is fatal. ON ERROR GOTO 0 removes the handler. ERROR n raises the error n by hand (without a handler: Unprintable error). Limits: the statement that failed cannot be repeated (RESUME and RESUME NEXT of MSX-BASIC are not available: choose the label), the SUB or FUNCTION calls in progress are abandoned (execute ON ERROR at the main level) and it is available in .COM and BIN programs, not in cartridges.
+
+Example:
+
+```basic
+ON ERROR GOTO oops
+DIM a(3)
+a(9) = 1
+PRINT "not here"
+oops:
+PRINT "error"; ERR
+RESUME fine
+fine:
+ON ERROR GOTO 0
+PRINT "done"
+```
+
+See also: `DIM`, `GOTO`
+
+### ON STRIG
+
+*Also:* `ON KEY`, `ON SPRITE`
+
+```
+ON STRIG(n) CALL sub
+ON KEY(n) CALL sub
+ON SPRITE CALL sub
+```
+
+Events: the SUB (without parameters) is called when the fire button n (0 = space bar, 1-4 = joystick buttons; see STRIG) goes down, when the function key F1-F5 (n = 1-5) goes down, or when the VDP signals a collision between sprites. Like ON INTERVAL ... CALL the check is made at the end of every loop and while SLEEP waits, and only once for each press (the key has to be released before it counts again); the ON statement must come in the source before the loops that should check it. Several events can be active at the same time (one ON statement for each button or key). In a cartridge the ON statement must be in the fixed segment (file 000). While a handler runs, no other handler is started.
+
+Example:
+
+```basic
+n = 0
+SUB shot
+  SHARED n
+  n = n + 1
+END SUB
+ON STRIG(0) CALL shot
+FOR i = 1 TO 500 : SLEEP 1 : NEXT i
+PRINT n
+```
+
+See also: `ON INTERVAL`, `STRIG`
 
 ### ON INTERVAL
 
@@ -2505,15 +2778,15 @@ See also: `DEBUG`
 | 17 | Assembler: syntax or operand |
 | 18 | Assembler: value or jump out of range |
 | 19 | Assembler: duplicate symbol or missing __ENDASM |
-| 20 | QASM.OVL not found |
+| 20 | Overlay not found (QASM.OVL, LIBX.OVL, LIBXR.OVL or LIBXB.OVL) |
 
 ### Limits
 
-- Source: about 13.5 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.
+- Source: about 12.6 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.
 - 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (8 parameters each); 24 nested blocks.
 - Names significant to 11 characters; strings of 255 characters; integers from -32768 to 32767.
 - In OPTION NUMBERED about 590 lines; three files open at the same time.
 
 ## Keyword index
 
-`'` `?` `ABS` `AND` `ASC` `BASE` `BEEP` `BIN` `BLOAD` `BREAK` `BSAVE` `CALL` `CASE` `CHR$` `CIRCLE` `CLOSE` `CLS` `COLLISION` `COLOR` `COM` `CONST` `COPY` `CVI` `DATA` `DATAWIN` `DECLARE` `DIM` `DO` `DOS` `DPEEK` `DPOKE` `DRAW` `ELSE` `ELSEIF` `END` `END FUNCTION` `END IF` `END SELECT` `END SUB` `EOF` `EXIT` `FIELD` `FOR` `FUNCTION` `GET` `GOSUB` `GOTO` `HEX$` `IF` `INCBIN` `INKEY$` `INP` `INPUT` `INSTR` `INTERVAL` `KILL` `LABELS` `LEFT$` `LEN` `LET` `LINE` `LINE INPUT` `LINENUMBERS` `LOCATE` `LOF` `LOOP` `LSET` `MALLOC` `MAP FILE` `MAPPERSEGS` `MEMCOPY` `MEMFILL` `MFREE` `MGET` `MID$` `MIXED` `MKI$` `MOD` `MPUT` `MREAD` `MWRITE` `NAMES` `NEXT` `NOT` `NUMBERED` `ON INTERVAL` `OPEN` `OPERATORS` `OPT BREAK` `OPT DEBUG` `OPT LABELS` `OPT MAP` `OPTION` `OPTION BREAK` `OPTION DEBUG` `OPTION LABELS` `OPTION MAP` `OPTION MIXED` `OPTION NUMBERED` `OPTION TARGET` `OR` `OUT` `PAINT` `PALETTE` `PEEK` `PLAY` `POINT` `POKE` `PRESET` `PRINT` `PSET` `PUT` `PUT SPRITE` `RANDOMIZE` `READ` `REM` `RESTORE` `RETURN` `RIGHT$` `RND` `RSET` `SCREEN` `SEGMENT` `SELECT` `SELECT CASE` `SET` `SET PAGE` `SET SCROLL` `SETBANK` `SGN` `SHARED` `SHL` `SHR` `SLEEP` `SOUND` `SPACE$` `SPRITE` `STEP` `STICK` `STOP` `STR$` `STRIG` `STRING$` `SUB` `TARGET` `THEN` `TIMER` `TO` `TYPES` `UBOUND` `UNTIL` `VAL` `VARIABLES` `VARPTR` `VBANK` `VCOPY` `VDP` `VFILL` `VIEW` `VPEEK` `VPOKE` `VREAD$` `VWRITE` `WEND` `WHILE` `WINDOW` `WRITE` `XOR`
+`'` `?` `ABS` `AND` `ASC` `BASE` `BEEP` `BIN` `BIN$` `BIT` `BLOAD` `BREAK` `BSAVE` `CALL` `CASE` `CHR$` `CIRCLE` `CLOSE` `CLS` `COLLISION` `COLOR` `COM` `CONST` `COPY` `COS` `CVI` `DATA` `DATAWIN` `DECLARE` `DIM` `DO` `DOS` `DPEEK` `DPOKE` `DRAW` `ELSE` `ELSEIF` `END` `END FUNCTION` `END IF` `END SELECT` `END SUB` `EOF` `ERR` `ERROR` `EXIT` `FIELD` `FOR` `FUNCTION` `GET` `GOSUB` `GOTO` `HEX$` `IF` `INCBIN` `INKEY$` `INP` `INPUT` `INPUT$` `INSTR` `INTERVAL` `KILL` `LABELS` `LCASE$` `LEFT$` `LEN` `LET` `LINE` `LINE INPUT` `LINENUMBERS` `LOCATE` `LOF` `LOOP` `LSET` `LTRIM$` `MALLOC` `MAP FILE` `MAPPERSEGS` `MAX` `MEMCOPY` `MEMFILL` `MFREE` `MGET` `MID$` `MIN` `MIXED` `MKI$` `MOD` `MPUT` `MREAD` `MULDIV` `MWRITE` `NAMES` `NEXT` `NOT` `NUMBERED` `OCT$` `ON ERROR` `ON INTERVAL` `ON KEY` `ON SPRITE` `ON STRIG` `OPEN` `OPERATORS` `OPT BREAK` `OPT DEBUG` `OPT LABELS` `OPT MAP` `OPTION` `OPTION BREAK` `OPTION DEBUG` `OPTION LABELS` `OPTION MAP` `OPTION MIXED` `OPTION NUMBERED` `OPTION TARGET` `OR` `OUT` `PAINT` `PALETTE` `PEEK` `PLAY` `POINT` `POKE` `PRESET` `PRINT` `PSET` `PUT` `PUT SPRITE` `RANDOMIZE` `READ` `REM` `RESTORE` `RESUME` `RETURN` `RIGHT$` `RND` `ROL` `ROR` `RSET` `RTRIM$` `SCREEN` `SEGMENT` `SELECT` `SELECT CASE` `SET` `SET PAGE` `SET SCROLL` `SETBANK` `SGN` `SHARED` `SHL` `SHR` `SIN` `SLEEP` `SOUND` `SPACE$` `SPC` `SPRITE` `SQR` `STEP` `STICK` `STOP` `STR$` `STRIG` `STRING$` `SUB` `SWAP` `TARGET` `THEN` `TIMER` `TO` `TYPES` `UBOUND` `UCASE$` `UNTIL` `VAL` `VARIABLES` `VARPTR` `VBANK` `VCOPY` `VDP` `VFILL` `VIEW` `VPEEK` `VPOKE` `VREAD$` `VWRITE` `WEND` `WHILE` `WINDOW` `WRITE` `XOR`

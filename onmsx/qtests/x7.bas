@@ -1,0 +1,9 @@
+' SQR BIT ROL ROR BIN$ OCT$ INPUT$
+PRINT SQR(0); SQR(1); SQR(2); SQR(15); SQR(16); SQR(17); SQR(10000); SQR(32767); SQR(-5)
+PRINT BIT(5, 0); BIT(5, 1); BIT(5, 2); BIT(-32768, 15); BIT(1, 16)
+PRINT ROL(1, 1); ROL(&H8000, 1); ROL(&H1234, 4); ROR(1, 1); ROR(&H1234, 4); ROL(5, 0); ROR(5, 16)
+PRINT BIN$(0); "|"; BIN$(5); "|"; BIN$(255); "|"; BIN$(-1); "|"; BIN$(&H8000)
+PRINT OCT$(0); "|"; OCT$(8); "|"; OCT$(511); "|"; OCT$(-1); "|"; OCT$(&H1234)
+k$ = INPUT$(3)
+PRINT k$; LEN(k$)
+PRINT LEN(INPUT$(0))

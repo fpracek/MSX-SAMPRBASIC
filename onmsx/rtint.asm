@@ -65,9 +65,30 @@ rt_intoff:                  ; end of the program: interrupt hook restored, handl
         ei
         ret
 
-rt_poll:                    ; called at loop ends: runs the handler when its time has come (all registers kept)
+rt_getpc:                   ; HL = address after the call that got here, then goes on there
+        pop hl
+        jp (hl)
+
+rt_poll:                    ; called at loop ends: runs the event routine and the handler of ON INTERVAL when their time has come (all registers kept)
         push af
-        ld a,(IEN)
+        ld a,(IEVR+1)
+        or a
+        jr z,.ne
+        ld a,(IBUSY)
+        or a
+        jr nz,.ne
+        push hl
+        push de
+        push bc
+        push ix
+        ld de,(IEVT)
+        ld hl,(IEVR)
+        call .jp
+        pop ix
+        pop bc
+        pop de
+        pop hl
+.ne:    ld a,(IEN)
         or a
         jr z,.o
         ld a,(IMODE)

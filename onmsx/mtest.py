@@ -53,7 +53,7 @@ def make_disk(files):
     for f in ('MSXDOS.SYS', 'COMMAND.COM'):
         shutil.copy(os.path.join(qtest.DOSDIR, f), DISK)
     for a, b in (('qbc.com', 'QBC.COM'), ('qbstub.com', 'SAMPRBAS.COM'), ('rt.bin', 'RT.BIN'), ('rtrom.bin', 'RTROM.BIN'),
-                 ('qasm.ovl', 'QASM.OVL'), ('qbcr.com', 'QBCR.COM')):
+                 ('qasm.ovl', 'QASM.OVL'), ('qbcr.com', 'QBCR.COM'), ('libxr.ovl', 'LIBXR.OVL')):
         shutil.copy(os.path.join(BUILD, a), os.path.join(DISK, b))
     for n, src in files.items():
         open(os.path.join(DISK, n), 'wb').write(src.replace('\n', '\r\n').encode('latin-1'))

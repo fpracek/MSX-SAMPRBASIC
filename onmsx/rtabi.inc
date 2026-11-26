@@ -137,6 +137,8 @@ RT_ONINT  equ RT_STRING+9            ; jp rt_onint: ON INTERVAL n CALL (HL = fra
 RT_ONISR  equ RT_STRING+12           ; jp rt_onisr: ON INTERVAL n ISR
 RT_INTEN  equ RT_STRING+15           ; jp rt_inten: INTERVAL ON/OFF (A = 1/0)
 RT_POLL   equ RT_STRING+18           ; jp rt_poll: called at loop ends
+RT_GETPC  equ RT_STRING+21           ; jp rt_getpc: HL = address of the instruction after the CALL (position independent code)
+RT_ERRC   equ RT_STRING+24           ; jp rt_errc: A = 0 ON ERROR GOTO HL, 1 RESUME, 2 ERROR HL (.COM and BIN; a RET in cartridges)
 RT_SIZE   equ RT_DBG+3          ; word: size of the runtime image (read by the .COM compiler without reading the whole file)
         IFDEF BINMODE
 RTRAM     equ 0D000h            ; BIN: runtime RAM and program data above the image
@@ -268,11 +270,17 @@ IPER      equ RTRAM+21Eh        ; period (word)
 INEXT     equ RTRAM+220h        ; next JIFFY / countdown (word)
 ITHK      equ RTRAM+222h        ; address of the thunk (word)
 IOLD      equ RTRAM+224h        ; saved H.TIMI (5 bytes)
+ERRH      equ RTRAM+228h        ; ON ERROR GOTO: handler (0 = none)
+ERRSP     equ RTRAM+22Ah        ; stack of the main level when ON ERROR was executed
+ERRN      equ RTRAM+22Ch        ; ERR: number of the last error
+ERRIN     equ RTRAM+22Dh        ; 1 while the handler runs (an error inside it is fatal)
+IEVR      equ RTRAM+230h        ; ON STRIG / KEY / SPRITE: address of the event routine (0 = none)
+IEVT      equ RTRAM+232h        ; head of the list of event records
 KUT       equ RTRAM+216h        ; JIFFY at the start of the wait for key release
 M2FLAG    equ RTRAM+214h        ; 0 = MSX1 (TMS9918: no R#14, no 80 columns), otherwise MSX2 or higher
 DBGT      equ RTRAM+212h        ; debugger: variable table (written by the program)
         IFDEF BINMODE
-DATA_BASE equ RTRAM+0230h
+DATA_BASE equ RTRAM+0234h
         ELSE
-DATA_BASE equ 0C2C0h
+DATA_BASE equ 0C2C4h
         ENDIF

@@ -12,13 +12,14 @@ import { DebugProtocol } from "@vscode/debugprotocol";
 import { compile, CompileResult } from "./compile";
 import { LaunchConfig, romTypeFor } from "./openmsx";
 import { AgentEvent, MsxAgent } from "./agent";
+import { hex, paletteText, parseMemRef, screenMode, vdpTables } from "./vdp";
 
 export interface DebugEnv { toolsDir: string; extensionPath: string; cfg: () => LaunchConfig; }
 
 interface Abi { base: number; rtDbg: number; rtEnd: number; dbgt: number; }
 interface LocalVar { name: string; type: number; off: number; }
 interface Routine { start: number; end: number; vars: LocalVar[]; }
-interface GlobalVar { name: string; suffix: string; addr: number; count: number; }
+interface GlobalVar { name: string; suffix: string; addr: number; count: number; bytes?: boolean; }
 /** ROM cartridge map (NAME.MAP written by the compiler under OPTION MAP). */
 interface MapStmt { file: number; seg: number; addr: number; line: number; }
 interface MapFunc { file: number; seg: number; name: string; line1: number; routine: Routine; }
@@ -56,8 +57,10 @@ export function parseMap(d: Buffer): RomMap {
       for (let k = 0; k < n; k++) {
         const o = i + 2 + k * 16;
         const r = rec(d, o);
-        const count = d.readUInt16LE(o + 14);
-        if (r.name && count !== 0xffff) m.globals.push({ name: r.name, suffix: String.fromCharCode(r.suffix), addr: d.readUInt16LE(o + 12), count });
+        let count = d.readUInt16LE(o + 14);
+        const bytes = (count & 0xc000) === 0x4000; // DIM x(n) AS BYTE: bit 14 set
+        if (bytes) count &= 0x3fff;
+        if (r.name && count !== 0xffff) m.globals.push({ name: r.name, suffix: String.fromCharCode(r.suffix), addr: d.readUInt16LE(o + 12), count, bytes });
       }
       i += 2 + n * 16;
     } else break; // 'E'
@@ -102,7 +105,7 @@ export class SamprDebugSession extends DebugSession {
     const base = dollar ? name.slice(0, -1) : name;
     return (this.idCase.get(base.toUpperCase()) ?? base) + (dollar ? "$" : "");
   }
-  private varHandles = new Handles<{ kind: "locals" | "globals" | "array"; index?: number }>();
+  private varHandles = new Handles<{ kind: "locals" | "globals" | "array" | "vdp" | "mem"; index?: number }>();
   private kind: "dos" | "bin" | "rom" = "dos";
   // ROM cartridges (address breakpoints, no hooks in the program)
   private romMap: RomMap | undefined;
@@ -135,6 +138,8 @@ export class SamprDebugSession extends DebugSession {
       supportsEvaluateForHovers: true,
       supportsTerminateRequest: true,
       supportsSingleThreadExecutionRequests: false,
+      supportsReadMemoryRequest: true,  // VRAM and RAM in the hex editor (View Binary Data on a variable of the Memory or VDP scope)
+      supportsWriteMemoryRequest: true,
     };
     this.sendResponse(response);
   }
@@ -549,8 +554,10 @@ export class SamprDebugSession extends DebugSession {
         const name = rawName.subarray(0, z < 0 ? 11 : z).toString("latin1");
         const suffix = String.fromCharCode(body[o + 11]);
         const addr = body.readUInt16LE(o + 12);
-        const count = body.readUInt16LE(o + 14);
-        if (name && count !== 0xffff) this.globals.push({ name, suffix, addr, count });
+        let count = body.readUInt16LE(o + 14);
+        const bytes = (count & 0xc000) === 0x4000;
+        if (bytes) count &= 0x3fff;
+        if (name && count !== 0xffff) this.globals.push({ name, suffix, addr, count, bytes });
       }
       let ptr = body.readUInt16LE(n * 16);
       for (let guard = 0; ptr && guard < 64; guard++) {
@@ -609,6 +616,8 @@ export class SamprDebugSession extends DebugSession {
     if (r) scopes.push(new Scope("Locals", this.varHandles.create({ kind: "locals" }), false));
     scopes.push(new Scope("Globals", this.varHandles.create({ kind: "globals" }), false));
     (scopes[0] as DebugProtocol.Scope).presentationHint = "locals"; // VS Code opens this one by itself
+    scopes.push(new Scope("VDP", this.varHandles.create({ kind: "vdp" }), true));
+    scopes.push(new Scope("Memory", this.varHandles.create({ kind: "mem" }), true));
     response.body = { scopes };
     this.sendResponse(response);
   }
@@ -655,20 +664,97 @@ export class SamprDebugSession extends DebugSession {
           const { value, ref } = await this.globalValue(g);
           vars.push(new Variable(this.shown(g.name + (g.suffix === "$" ? "$" : "")), value, ref));
         }
+      } else if (h?.kind === "vdp") {
+        vars.push(...(await this.vdpVariables()));
+      } else if (h?.kind === "mem") {
+        vars.push(...(await this.memVariables()));
       } else if (h?.kind === "array" && h.index !== undefined) {
         const g = this.globals[h.index];
         const n = Math.min(g.count, 256);
         if (g.suffix === "$") {
           for (let i = 0; i < n; i++) vars.push(new Variable(`${this.shown(g.name)}$(${i})`, await this.readString(g.addr + 256 * i)));
         } else {
-          const data = await this.agent!.readMem(g.addr, n * 2);
-          for (let i = 0; i < n; i++) vars.push(new Variable(`${this.shown(g.name)}(${i})`, String(s16(data.readUInt16LE(i * 2)))));
+          const data = await this.agent!.readMem(g.addr, g.bytes ? n : n * 2);
+          for (let i = 0; i < n; i++) vars.push(new Variable(`${this.shown(g.name)}(${i})`, String(g.bytes ? data[i] : s16(data.readUInt16LE(i * 2)))));
         }
       }
     } catch (e) {
       this.out(`Cannot read variables: ${(e as Error).message}`, "stderr");
     }
     response.body = { variables: vars };
+    this.sendResponse(response);
+  }
+
+  // ---------------------------------------------------------------- VDP and memory views (the hex editor opens them through memoryReference)
+  private memVar(name: string, value: string, ref: string): Variable {
+    const v = new Variable(name, value, 0);
+    (v as DebugProtocol.Variable).memoryReference = ref;
+    return v;
+  }
+
+  private async vdpRegs(): Promise<{ regs: number[]; msx2: boolean }> {
+    const size = await this.agent!.devSize("VDP regs").catch(() => 8);
+    const regs = [...(await this.agent!.readDev("VDP regs", 0, Math.min(size, 47)))];
+    return { regs, msx2: regs.length > 8 };
+  }
+
+  private async vdpVariables(): Promise<Variable[]> {
+    const { regs, msx2 } = await this.vdpRegs();
+    const out: Variable[] = [];
+    const mode = screenMode(regs);
+    out.push(new Variable("Screen", `SCREEN ${mode}${mode === 0 && ((regs[0] >> 1) & 1) ? " (80 columns)" : ""}`));
+    for (const t of vdpTables(regs, msx2)) {
+      const v = this.memVar(t.name, `0x${hex(t.addr, 4)}  (${t.size} bytes)`, `vram:${t.addr.toString(16)}`);
+      out.push(v);
+    }
+    regs.forEach((r, i) => out.push(new Variable(`R#${i}`, `0x${hex(r)}  ${r.toString(2).padStart(8, "0")}`)));
+    if (msx2) {
+      const pal = await this.agent!.readDev("VDP palette", 0, 32).catch(() => Buffer.alloc(0));
+      for (let i = 0; i + 1 < pal.length; i += 2) out.push(new Variable(`Palette ${i / 2}`, paletteText(pal[i], pal[i + 1])));
+    }
+    return out;
+  }
+
+  private async memVariables(): Promise<Variable[]> {
+    const vr = await this.agent!.devSize("VRAM").catch(() => 16384);
+    return [
+      this.memVar("VRAM", `${vr / 1024} KB`, "vram:0"),
+      this.memVar("RAM", "64 KB", "ram:0"),
+    ];
+  }
+
+  protected async readMemoryRequest(response: DebugProtocol.ReadMemoryResponse, args: DebugProtocol.ReadMemoryArguments): Promise<void> {
+    try {
+      if (this.running || !this.agent) throw new Error("the program is running");
+      const ref = parseMemRef(args.memoryReference);
+      if (!ref) throw new Error("unknown memory reference");
+      const start = ref.base + (args.offset ?? 0);
+      const size = ref.dev === "ram" ? 0x10000 : await this.agent.devSize("VRAM");
+      const n = Math.max(0, Math.min(args.count, size - start, 0x10000));
+      const data = start < 0 || n === 0 ? Buffer.alloc(0) : await this.agent.readDev(ref.dev === "ram" ? "memory" : "VRAM", start, n);
+      response.body = { address: `0x${hex(Math.max(start, 0), 4)}`, data: data.toString("base64"), unreadableBytes: args.count - data.length };
+    } catch (e) {
+      response.success = false;
+      response.message = (e as Error).message;
+    }
+    this.sendResponse(response);
+  }
+
+  protected async writeMemoryRequest(response: DebugProtocol.WriteMemoryResponse, args: DebugProtocol.WriteMemoryArguments): Promise<void> {
+    try {
+      if (this.running || !this.agent) throw new Error("the program is running");
+      const ref = parseMemRef(args.memoryReference);
+      if (!ref) throw new Error("unknown memory reference");
+      const start = ref.base + (args.offset ?? 0);
+      const data = Buffer.from(args.data, "base64");
+      const size = ref.dev === "ram" ? 0x10000 : await this.agent.devSize("VRAM");
+      if (start < 0 || start + data.length > size) throw new Error("address out of range");
+      await this.agent.writeDev(ref.dev === "ram" ? "memory" : "VRAM", start, data);
+      response.body = { bytesWritten: data.length };
+    } catch (e) {
+      response.success = false;
+      response.message = (e as Error).message;
+    }
     this.sendResponse(response);
   }
 
@@ -689,7 +775,9 @@ export class SamprDebugSession extends DebugSession {
       if (!g) throw new Error("unknown variable");
       if (g.count && idx !== undefined) {
         if (idx >= g.count) throw new Error("index out of range");
-        const v = str ? await this.readString(g.addr + 256 * idx) : String(s16((await this.agent!.readMem(g.addr + 2 * idx, 2)).readUInt16LE(0)));
+        const v = str ? await this.readString(g.addr + 256 * idx)
+          : g.bytes ? String((await this.agent!.readMem(g.addr + idx, 1))[0])
+          : String(s16((await this.agent!.readMem(g.addr + 2 * idx, 2)).readUInt16LE(0)));
         response.body = { result: v, variablesReference: 0 };
       } else {
         const gv = await this.globalValue(g);

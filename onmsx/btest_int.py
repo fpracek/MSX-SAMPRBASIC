@@ -29,7 +29,7 @@ SRC = nl.join(['OPTION TARGET BIN', 'c = 0', 'SUB frame', '  SHARED c', '  c = c
 def main():
     qtest.build_all()
     mtest.make_disk({'BT.SPB': SRC})
-    for a, b in (('qbcb.com', 'QBCB.COM'), ('rtbin.bin', 'RTBIN.BIN')):
+    for a, b in (('qbcb.com', 'QBCB.COM'), ('rtbin.bin', 'RTBIN.BIN'), ('libxb.ovl', 'LIBXB.OVL')):
         shutil.copy(os.path.join(BUILD, a), os.path.join(DISK, b))
     print('--- compilazione sotto DOS')
     tcl = [qtest.TCL, 'set OUTDIR "%s"' % BUILD.replace(bs, '/'), 'after time 20 {type "QBC BT.SPB%sr"}' % bs,

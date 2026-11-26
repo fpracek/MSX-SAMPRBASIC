@@ -191,6 +191,10 @@ rt_target: db 0
         jp rt_inten
         ASSERT $ == RT_POLL
         jp rt_poll
+        ASSERT $ == RT_GETPC
+        jp rt_getpc
+        ASSERT $ == RT_ERRC
+        jp rt_errc
 
 rt_bios:
         ld iy,(EXPTBL-1)
@@ -414,6 +418,24 @@ rt_oom: ld hl,msg_oom
 rt_esub:
         ld hl,msg_sub
 rt_fatal:
+        IFNDEF ROMMODE
+        call rt_errcode         ; ON ERROR GOTO: the handler gets control instead of the message
+        ld (ERRN),a
+rt_fatal2:
+        ld de,(ERRH)
+        ld a,d
+        or e
+        jr z,.go
+        ld a,(ERRIN)
+        or a
+        jr nz,.go
+        inc a
+        ld (ERRIN),a
+        ld sp,(ERRSP)
+        ex de,hl
+        jp (hl)
+.go:
+        ENDIF
         push hl
         call rt_pnl
         pop hl
@@ -426,6 +448,76 @@ msg_oom: db 26,"Error: Out of string space"
 msg_sub: db 29,"Error: Subscript out of range"
 
 msg_div: db 24,"Error: Division by zero"
+        IFDEF ROMMODE
+rt_errc: ret
+        ELSE
+msg_usr: db 24,"Error: Unprintable error"
+rt_errc:                        ; A = 0: ON ERROR GOTO HL (0 = off), 1: RESUME (the handler can fail again), 2: ERROR HL
+        or a
+        jr z,.on
+        dec a
+        jr z,.rs
+        ld a,l
+        ld (ERRN),a
+        ld hl,msg_usr
+        jp rt_fatal2
+.on:    ld (ERRH),hl
+        ld hl,2
+        add hl,sp
+        ld (ERRSP),hl
+.rs:    xor a
+        ld (ERRIN),a
+        ret
+
+rt_errcode:                     ; HL = message -> A = error number of MSX-BASIC (255 = other)
+        ld de,errtab
+.l:     ld a,(de)
+        ld c,a
+        inc de
+        ld a,(de)
+        ld b,a
+        inc de
+        or c
+        jr z,.u
+        or a
+        sbc hl,bc
+        add hl,bc
+        ld a,(de)
+        inc de
+        jr nz,.l
+        ret
+.u:     ld a,255
+        ret
+errtab: dw msg_eod
+        db 4
+        dw msg_tmm
+        db 13
+        dw msg_oom
+        db 7
+        dw msg_sub
+        db 9
+        dw msg_div
+        db 11
+        dw msg_ifc
+        db 5
+        dw msg_gfx
+        db 5
+        IFNDEF BINMODE
+        dw msg_fnf
+        db 53
+        dw msg_bfn
+        db 52
+        dw msg_dio
+        db 57
+        dw msg_fao
+        db 55
+        dw msg_pae
+        db 62
+        dw msg_bfm
+        db 54
+        ENDIF
+        dw 0
+        ENDIF
 msg_press: db 15,"Press any key..."
         IFNDEF ROMMODE
         IFNDEF BINMODE

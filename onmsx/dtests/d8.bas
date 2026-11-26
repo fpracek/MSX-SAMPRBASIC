@@ -1,0 +1,6 @@
+OPTION DEBUG
+DIM a(9) AS BYTE, w(3)
+a(3) = 200
+w(1) = 1234
+q = 7
+END

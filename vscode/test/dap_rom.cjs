@@ -77,7 +77,7 @@ const where = async () => {
     const sc = await req("scopes", { frameId: 1 });
     const loc = await req("variables", { variablesReference: sc.body.scopes[0].variablesReference });
     check("locals of make_tiles", loc.body.variables.some((v) => /^a$/i.test(v.name)), loc.body);
-    const glob = await req("variables", { variablesReference: sc.body.scopes[sc.body.scopes.length - 1].variablesReference });
+    const glob = await req("variables", { variablesReference: sc.body.scopes.find((x) => x.name === "Globals").variablesReference });
     check("globals read", glob.body.variables.length > 10, glob.body.variables.length);
     // step into CALL tile (segment 1) from segment 2
     await req("continue", { threadId: 1 });

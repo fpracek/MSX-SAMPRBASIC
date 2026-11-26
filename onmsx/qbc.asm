@@ -4,7 +4,7 @@
 ; Single pass, direct emission; HL = accumulator, left operand on the stack.
 ; Input: command line " NAME.SPB"  ->  writes NAME.COM and starts it.
 ; Error: reloads the editor with " NAME.SPB E<line> <code>".
-; Memory: code 0100h-3EFFh (COM/BIN: tables 3C00h-4ADFh, source 4AE0h-7FFFh; cartridges: source from 4100h),
+; Memory: code 0100h-3EFFh (COM/BIN: tables 3FC0h-4E9Fh, source 4EA0h-7FFFh; cartridges: source from 4460h),
 ;          output 8000h-BEFFh (virtual addresses from 0100h: virt = physical - 7F00h).
 ; =====================================================================
         INCLUDE "rtabi.inc"
@@ -18,18 +18,18 @@ F_BWR   equ 26h
 F_BRD   equ 27h
 
         IFDEF ROMMODE
-SRC     equ 4100h               ; the cartridge compiler has no OPTION NUMBERED: the tables live in high RAM
-SRCMAX  equ 377Eh               ; the tail of the source area (7880h-7FFFh) holds the tables of the SUBs (FUNT, FARTAB...)
+SRC     equ 4460h               ; the cartridge compiler has no OPTION NUMBERED: the tables live in high RAM
+SRCMAX  equ 341Eh               ; the tail of the source area (7880h-7FFFh) holds the tables of the SUBs (FUNT, FARTAB...)
         ELSE
         IFDEF BINMODE
-SRC     equ 4AE0h
+SRC     equ 4EA0h
         ELSE
-SRC     equ 4AE0h
+SRC     equ 4EA0h
         ENDIF
         IFDEF BINMODE
-SRCMAX  equ 351Eh
+SRCMAX  equ 315Eh
         ELSE
-SRCMAX  equ 351Eh
+SRCMAX  equ 315Eh
         ENDIF
         ENDIF
 OUT0    equ 8000h
@@ -66,9 +66,9 @@ LDR     equ 0C000h
 LABT    equ 0CA00h
         ELSE
         IFDEF BINMODE
-LABT    equ 3C00h
+LABT    equ 3FC0h
         ELSE
-LABT    equ 3C00h
+LABT    equ 3FC0h
         ENDIF
 ;              ; labels: 96 x 20 bytes
         ENDIF
@@ -78,9 +78,9 @@ MAXLAB  equ 96
 VART    equ 0D180h
         ELSE
         IFDEF BINMODE
-VART    equ 4380h
+VART    equ 4740h
         ELSE
-VART    equ 4380h
+VART    equ 4740h
         ENDIF
 ;               ; variables/arrays: 100 x 16 bytes
         ENDIF
@@ -90,9 +90,9 @@ MAXVAR  equ 100
 BLKS    equ 0D7C0h
         ELSE
         IFDEF BINMODE
-BLKS    equ 49C0h
+BLKS    equ 4D80h
         ELSE
-BLKS    equ 49C0h
+BLKS    equ 4D80h
         ENDIF
 ;               ; block stack: 24 x 10 bytes
         ENDIF
@@ -169,9 +169,9 @@ SEGT    equ 4B40h
         ENDIF
 ;               ; segment of each SUB/FUNCTION (index in the record)
         IFDEF BINMODE
-FCBSV   equ 4AB0h
+FCBSV   equ 4E70h
         ELSE
-FCBSV   equ 4AB0h
+FCBSV   equ 4E70h
         ENDIF
 ;               ; copy of the output FCB during INCBIN
         IFDEF BINMODE
@@ -334,8 +334,14 @@ K_MEMFILL equ 90
 K_MEMCOPY equ 91
 K_ON    equ 92
 K_INTERVAL equ 93
+K_SWAP  equ 94
+K_RESUME equ 95
+K_ERROR equ 96
+BI_ERR  equ 55                  ; ERR: a function without parenthesis
+BI_MIN  equ 38                  ; index in bitab of the first function that needs a parenthesis (MIN)
 ovchain equ ST+62               ; w  fixup chain of the jump over the ON INTERVAL thunk
-ipoll   equ ST+230              ; b  ON INTERVAL CALL seen: loop ends poll the handler
+ipoll   equ ST+28               ; b  ON INTERVAL CALL seen: loop ends poll the handler
+bytef   equ ST+29               ; b  the last array element reached by arr_elem is a byte (DIM x(n) AS BYTE)
 
 B_IF    equ 1
 B_FOR   equ 2
@@ -431,12 +437,8 @@ start:
         ENDIF
         ; starts the program from disk: the loader (at C000h) reads NAME.COM
         ld hl,oname
-        ld (namep),hl
-        call mk_fcb
-        ld hl,ldr_img
-        ld de,LDR
-        ld bc,ldr_size
-        ldir
+        call mkfcb_n
+        call cp_ldr
         ld hl,fcb+1
         ld de,LDR+3
         ld bc,11
@@ -483,10 +485,7 @@ fail:   ld de,0081h
         ld a,l
         ld (0080h),a
         call cd_home
-        ld hl,ldr_img           ; reload the editor (ldr_fn = SAMPRBAS.COM by default)
-        ld de,LDR
-        ld bc,ldr_size
-        ldir
+        call cp_ldr
         jp LDR
 
 div10:                          ; HL / 10 (unsigned) -> HL, A = remainder
@@ -695,9 +694,7 @@ mf_have:                        ; B = number: Z if NAMEnnn.SPB or NAMEnnn.BIN ex
         xor a
         ld (mfkind),a
         ld hl,fname
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         ld c,F_OPEN
         call BDOS
         or a
@@ -709,9 +706,7 @@ mf_have:                        ; B = number: Z if NAMEnnn.SPB or NAMEnnn.BIN ex
         ld de,fcb+9
         ld bc,3
         ldir
-        ld de,fcb
-        ld c,F_OPEN
-        call BDOS
+        call dos_open
         or a
         ld a,2
         jr nz,.nf
@@ -827,15 +822,12 @@ mf_loadbin:                     ; A = number: reads NAMEnnn.BIN as the content o
         pop af
         call mf_setname
         ld hl,fname
-        ld (namep),hl
-        call mk_fcb
+        call mkfcb_n
         ld hl,s_binx
         ld de,fcb+9
         ld bc,3
         ldir
-        ld de,fcb
-        ld c,F_OPEN
-        call BDOS
+        call dos_open
         or a
         jr z,.o
         ld hl,0
@@ -976,9 +968,7 @@ fcb_rec1:
 
 read_source:
         ld hl,fname
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         ld c,F_OPEN
         call BDOS
         or a
@@ -1020,9 +1010,7 @@ read_source:
         IFDEF ROMMODE
 load_rt:                        ; RT.BIN -> OUT0 (runtime image); outp = end
         call rt_name_sel
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         call open_tool
         or a
         jr z,.o
@@ -1045,9 +1033,7 @@ load_rt:                        ; RT.BIN -> OUT0 (runtime image); outp = end
         ELSE
 load_rt:                        ; .COM: size of RT.BIN (the file is copied whole in front of the code); the buffer starts empty
         call rt_name_sel
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         call open_tool
         or a
         jr z,.o
@@ -1126,14 +1112,11 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         ld bc,5
         ldir
         ld hl,oname
-        ld (namep),hl
-        call mk_fcb
+        call mkfcb_n
         IFDEF BINMODE
         jr .new                 ; BIN: the file is always rewritten
         ENDIF
-        ld de,fcb               ; does NAME.COM already exist with the same runtime? then only the code is rewritten
-        ld c,F_OPEN
-        call BDOS
+        call dos_open
         or a
         jr nz,.new
         call fcb_rec1
@@ -1165,13 +1148,11 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
 .nomatch:
         call dos_close
         ld hl,oname
-        ld (namep),hl
-        call mk_fcb
+        call mkfcb_n
 .new:   ld de,fcb
         ld c,F_DEL
         call BDOS
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_MAKE
         call BDOS
         or a
@@ -1185,9 +1166,7 @@ write_output:                   ; NAME.COM <- RT.BIN + code, with the runtime he
         call bin_hdr            ; BLOAD header (7 bytes) in front of the image
         ENDIF
         call rt_name_sel        ; RT.BIN is opened in the main FCB
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         call open_tool
         or a
         jr nz,.err
@@ -1335,10 +1314,7 @@ bin_done:                       ; message, wait for a key and return to the edit
         ld a,l
         ld (0080h),a
         call cd_home
-        ld hl,ldr_img
-        ld de,LDR
-        ld bc,ldr_size
-        ldir
+        call cp_ldr
         jp LDR
         ENDIF
         IFDEF ROMMODE
@@ -1376,12 +1352,10 @@ build_oname:                    ; HL = extension (5 bytes): oname = NAME + exten
 rom_create:                     ; NAME.ROM: creates the file (only once)
         ld hl,s_rom
         call build_oname
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_DEL
         call BDOS
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_MAKE
         call BDOS
         or a
@@ -1399,12 +1373,10 @@ rom_create:                     ; NAME.ROM: creates the file (only once)
 map_open:                       ; creates NAME.MAP and writes the header
         ld hl,s_mapx
         call build_oname
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_DEL
         call BDOS
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_MAKE
         call BDOS
         or a
@@ -1547,12 +1519,7 @@ map_func:                       ; end of a SUB/FUNCTION
         call map_byte           ; (keeps A)
         or a
         ret z
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,LOCT
@@ -1575,12 +1542,7 @@ map_end:                        ; global variables, end mark, close
         call map_byte
         or a
         jr z,.e
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,VART
@@ -1736,12 +1698,7 @@ dbg_frec:                       ; ROM debugger: [prev w][prev bank][start line w
         ld a,(nloc)
         or a
         jr z,.dn
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,LOCT
@@ -1777,12 +1734,7 @@ dbg_tables:                     ; [n][n 16-byte VART records][last locals record
         ld a,(nvar)
         or a
         jr z,.nv
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,VART
@@ -1954,6 +1906,7 @@ st_segment:                     ; SEGMENT n: from here the code goes into segmen
         jp next_tok
 
 seg_switch:                     ; closes the current segment (checks, write) and opens the next
+        call lib_reset
         ld a,(fcur)
         ld hl,(fcur)
         ld a,h
@@ -2070,6 +2023,13 @@ mblock: push hl
 bi_varptr:                      ; VARPTR(variable) or VARPTR(array(i)): address in memory
         call next_open
         call need_id
+        call emit_vaddr
+        call close_paren
+        jp set_int
+
+emit_vaddr:                     ; the token is a variable or an array element: emits the code that leaves its address in HL (bytef = 1: AS BYTE element)
+        xor a
+        ld (bytef),a
         call save_lex
         call next_lp
         jr z,.arr
@@ -2090,12 +2050,9 @@ bi_varptr:                      ; VARPTR(variable) or VARPTR(array(i)): address 
         pop hl
         call emit_w
         EM1 19h
-.nx:    call next_tok
-        jr .end
+.nx:    jp next_tok
 .arr:   call restore_lex
-        call arr_elem
-.end:   call close_paren
-        jp set_int
+        jp arr_elem
 
 arr_is_mapper:                  ; tbuf = array: NZ if it is in mapper RAM
         call find_arrparam
@@ -2163,8 +2120,7 @@ st_bload:                       ; BLOAD name$ [, S] [, offset]
         jr nz,.off
         call emit_i             ; GY1 = 1
         db 6,21h,1,0,22h,low GY1,high GY1
-        call next_tok
-        call is_comma
+        call next_comma
         jr nz,.go
         call next_tok
 .off:   call expr
@@ -2257,8 +2213,7 @@ st_field:                       ; FIELD [#]n, larghezza AS variabile$ [, larghez
         pop hl
         call emit_w
         EMCALL RT_FIELD
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.l
         ret
 
@@ -2320,8 +2275,7 @@ st_incbin:                      ; INCBIN "file": the file's bytes go into the cu
         ld hl,nbuf
         ld (namep),hl
         call copy_fcb
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_d
         ld c,F_OPEN
         call BDOS
         or a
@@ -2527,6 +2481,282 @@ copy_fcb:                       ; FCB -> FCBSV
         ld bc,37
         ldir
         ret
+
+LIBN    equ 17
+lib_adr: ds LIBN*2              ; address of each library routine in the segment being compiled (0 = not emitted yet)
+
+lib_reset:                      ; new segment: the routines have to be emitted again
+        ld hl,lib_adr
+        ld de,lib_adr+1
+        ld bc,LIBN*2-1
+        ld (hl),0
+        ldir
+        ret
+
+lib_call:                       ; A = index: emits call routine (the first time in the segment the code goes in first, jumped over)
+        call lib_get
+        jp emit_call
+
+lib_get:                        ; A = index -> HL = address of the routine (emitted, jumped over, the first time in the segment)
+        ld c,a
+        ld hl,lib_adr
+        ld e,a
+        ld d,0
+        add hl,de
+        add hl,de
+        ld a,(hl)
+        inc hl
+        or (hl)
+        dec hl
+        jr nz,.have
+        ld (tmpv),hl            ; slot
+        push bc
+        call lib_load           ; HL = overlay in memory
+        pop bc
+        push hl
+        ld l,c
+        ld h,0
+        add hl,hl
+        pop de
+        push de
+        add hl,de
+        ld a,(hl)
+        inc hl
+        ld h,(hl)
+        ld l,a                  ; offset of the routine
+        pop de
+        add hl,de               ; HL = routine [length][code]
+        ld (tmps),hl
+        ld hl,0
+        ld (ovchain),hl
+        ld hl,ovchain
+        ld a,0C3h
+        call emit_jchain        ; jp over
+        call get_pc             ; HL = address of the routine
+        ex de,hl
+        ld hl,(tmpv)
+        ld (hl),e
+        inc hl
+        ld (hl),d
+        ld hl,(tmps)
+        ld b,(hl)
+        inc hl
+.cp:    ld a,(hl)
+        inc hl
+        call emit_a
+        djnz .cp
+        ld hl,ovchain
+        call patch_chain
+        ld hl,(tmpv)
+.have:  ld e,(hl)
+        inc hl
+        ld d,(hl)
+        ex de,hl
+        ret
+
+lib_load:                       ; reads the overlay file (tools folder) beyond the code emitted so far: HL = where it is
+        IFDEF ROMMODE
+        call copy_fcb           ; the FCB of the ROM file is in use
+        ENDIF
+        ld hl,s_libx
+        call mkfcb_nd
+        call open_tool
+        or a
+        jr z,.o
+        ERR 20
+.o:     call fcb_rec1
+        ld hl,(outp)
+        ld de,0100h
+        add hl,de
+        ld a,(outlim)
+        ld b,a
+        ld a,h
+        add a,5
+        cp b
+        jp nc,err_big           ; no room for the copy of the overlay
+        push hl
+        ex de,hl
+        call bdos_dma
+        ld de,fcb
+        ld hl,1024
+        ld c,F_BRD
+        call BDOS
+        call dos_close
+        IFDEF ROMMODE
+        ld hl,FCBSV
+        ld de,fcb
+        ld bc,37
+        ldir
+        call dma_out0
+        ENDIF
+        pop hl
+        ret
+
+        IFDEF ROMMODE
+s_libx: db "LIBXR.OVL",0
+        ELSE
+        IFDEF BINMODE
+s_libx: db "LIBXB.OVL",0
+        ELSE
+s_libx: db "LIBX.OVL",0
+        ENDIF
+        ENDIF
+
+bi_lib:                         ; B = number of integer arguments, C = library index (bit 7: COS, bit 6: string result); token = function name
+        push bc
+        call next_open
+        pop bc
+.arg:   push bc
+        call expr_i
+        pop bc
+        dec b
+        jr z,.last
+        push bc
+        call emit_push
+        call comma
+        pop bc
+        jr .arg
+.last:  push bc
+        call close_paren
+        pop bc
+        bit 7,c
+        jr z,.nc
+        res 7,c
+        call emit_i
+        db 4,7Dh,0C6h,40h,6Fh   ; ld a,l ; add a,64 ; ld l,a
+.nc:    bit 6,c
+        jr nz,.st
+        ld a,c
+        call lib_call
+        jp set_int
+.st:    res 6,c                 ; string result
+        ld a,c
+        call lib_call
+        jp set_str
+
+set_str:                        ; the expression is a temporary string
+        ld a,1
+        ld (etype),a
+        ld (tmpf),a
+        ret
+
+bi_libs:                        ; C = library index: string argument, string result
+        push bc
+        call next_open
+        call expr_s
+        call close_paren
+        pop bc
+        ld a,c
+        call lib_call
+        jp set_str
+
+bi_sqr:
+        ld bc,0108h
+        jp bi_lib
+bi_bit:
+        ld bc,0209h
+        jp bi_lib
+bi_rol:
+        ld bc,020Ah
+        jp bi_lib
+bi_ror:
+        ld bc,020Bh
+        jp bi_lib
+bi_bin:
+        ld bc,014Ch             ; bit 6: string result
+        jp bi_lib
+bi_oct:
+        ld bc,014Dh
+        jp bi_lib
+bi_inpt:
+        ld bc,014Eh
+        jp bi_lib
+
+bi_min:
+        ld bc,0200h
+        jp bi_lib
+bi_max:
+        ld bc,0201h
+        jp bi_lib
+bi_muldiv:
+        ld bc,0302h
+        jp bi_lib
+bi_sin:
+        ld bc,0103h
+        jp bi_lib
+bi_cos:
+        ld bc,0183h
+        jp bi_lib
+bi_ucase:
+        ld c,4
+        jp bi_libs
+bi_lcase:
+        ld c,5
+        jp bi_libs
+bi_ltrim:
+        ld c,6
+        jp bi_libs
+bi_rtrim:
+        ld c,7
+        jp bi_libs
+
+st_swap:                        ; SWAP a, b: exchanges two integer variables or array elements
+        call swap_arg
+        call emit_push
+        call comma
+        call swap_arg
+        call emit_i
+        db 13,0D1h,4Eh,1Ah,77h,79h,12h,23h,13h,4Eh,1Ah,77h,79h,12h
+        ret
+swap_arg:
+        call need_id
+        ld a,(tsuf)
+        cp '$'
+        jp z,err_type
+        call emit_vaddr
+        ld a,(bytef)
+        or a
+        ret z
+        jp err_type
+
+mkfcb_nd:                       ; (namep) = HL, FCB from the name, DE = fcb
+        ld (namep),hl
+mkfcb_d:                        ; FCB from the name, DE = fcb
+        call mk_fcb
+        ld de,fcb
+        ret
+mkfcb_n:                        ; (namep) = HL, FCB from the name
+        ld (namep),hl
+        jp mk_fcb
+cp_ldr:                         ; the chain loader goes to its place
+        ld hl,ldr_img
+        ld de,LDR
+        ld bc,ldr_size
+        ldir
+        ret
+dos_open:                       ; opens the FCB
+        ld de,fcb
+        ld c,F_OPEN
+        jp BDOS
+emit_xy11:                      ; (x1, y1) of the graphic statements
+        ld de,GX1
+        ld bc,GY1
+        jp emit_xy
+next_comma:                     ; next token: Z if ','
+        call next_tok
+        jp is_comma
+a_x16:                          ; HL = A * 16
+        ld l,a
+        ld h,0
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ret
+int_push:                       ; integer expression done: next token, push hl
+        call want_int
+        call next_tok
+        jp emit_push
 
 get_pc:                         ; HL = current virtual address (clobbers DE)
         ld hl,(outp)
@@ -2947,7 +3177,7 @@ kwtab:  dc "PRINT","IF","THEN","ELSE","ELSEIF","END","FOR","TO"
         dc "DATA","READ","RESTORE","BEEP","SOUND","PLAY","OPEN","CLOSE"
         dc "KILL","WRITE","SEGMENT","INCBIN","SETBANK","VCOPY","MPUT","MREAD"
         dc "MWRITE","MFREE","BLOAD","BSAVE","FIELD","LSET","RSET","SHL"
-        dc "SHR","DPOKE","MEMFILL","MEMCOPY","ON","INTERVAL"
+        dc "SHR","DPOKE","MEMFILL","MEMCOPY","ON","INTERVAL","SWAP","RESUME","ERROR"
         db 0
 
 ; ---------------------------------------------------------------- parser helpers
@@ -3429,6 +3659,8 @@ find_var:                       ; scalar variable (tbuf) -> HL = address; vtyp =
         jp new_rec
 
 arr_elem:                       ; tbuf = array, token = name: emits the element address calculation in HL
+        xor a
+        ld (bytef),a
         call find_arrparam
         jr c,.glob
         ld a,(tsuf)             ; array parameter: number of elements at (ix+d), base at (ix+d+2)
@@ -3487,7 +3719,12 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld b,(hl)
         bit 7,b
         jp nz,err_type          ; array in the mapper: only x(i) for reading/assignment
-        ld a,b
+        bit 6,b
+        jr z,.nby
+        res 6,b                 ; DIM x(n) AS BYTE
+        ld a,1
+        ld (bytef),a
+.nby:   ld a,b
         or c
         jp z,err_type
         push de                 ; base
@@ -3510,6 +3747,9 @@ arr_elem:                       ; tbuf = array, token = name: emits the element 
         ld a,(etype)
         or a
         jr nz,.str
+        ld a,(bytef)
+        or a
+        jr nz,.base             ; byte array: the index is the offset
         EM1 29h                 ; add hl,hl
         jr .base
 .str:   EM3 65h,2Eh,0           ; ld h,l ; ld l,0   (indice * 256)
@@ -3864,12 +4104,7 @@ compile:
         ld a,(nvar)
         or a
         jr z,.nv
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,VART
@@ -3980,10 +4215,7 @@ rom_done:                       ; message, wait for a key and return to the edit
         ld a,l
         ld (0080h),a
         call cd_home
-        ld hl,ldr_img
-        ld de,LDR
-        ld bc,ldr_size
-        ldir
+        call cp_ldr
         jp LDR
         ENDIF
 
@@ -4018,10 +4250,7 @@ chk_rom:                        ; the source has "OPTION TARGET <cartridge>": sw
         ld de,s_qbcb            ; TARGET BIN: compiler for MSX-BASIC
 .ch:    push de
         call cd_home
-        ld hl,ldr_img           ; loads QBCR.COM / QBCB.COM with the same command line
-        ld de,LDR
-        ld bc,ldr_size
-        ldir
+        call cp_ldr
         pop hl
         ld de,LDR+3
         ld bc,11
@@ -4404,7 +4633,7 @@ kwjump: dw st_print, st_if, err_syntax, st_else, st_elseif, st_end, st_for, err_
         dw st_exit, st_do, st_loop, err_syntax, st_select, st_case, err_syntax
         dw st_const, st_color, st_randomize, st_vpoke, st_out, st_sleep, st_stop
         dw st_screen, st_pset, st_preset, st_line, st_circle, st_palette, st_paint, st_put, err_syntax, st_get, st_draw, st_view, st_window
-        dw st_vbank, st_vfill, st_vwrite, st_set, st_copy, st_data, st_read, st_restore, st_beep, st_sound, st_play, st_open, st_close, st_kill, st_write, st_segment, st_incbin, st_setbank, st_vcopy, st_mput, st_mread, st_mwrite, st_mfree, st_bload, st_bsave, st_field, st_lset, st_rset, err_syntax, err_syntax, st_dpoke, st_memfill, st_memcopy, st_on, st_interval
+        dw st_vbank, st_vfill, st_vwrite, st_set, st_copy, st_data, st_read, st_restore, st_beep, st_sound, st_play, st_open, st_close, st_kill, st_write, st_segment, st_incbin, st_setbank, st_vcopy, st_mput, st_mread, st_mwrite, st_mfree, st_bload, st_bsave, st_field, st_lset, st_rset, err_syntax, err_syntax, st_dpoke, st_memfill, st_memcopy, st_on, st_interval, st_swap, st_resume, st_error
 
 ; ---------------------------------------------------------------- espressioni
 want_int:
@@ -4431,9 +4660,7 @@ e_or:   call e_and
         ret nz
         ld bc,0ABAAh
 .go:    push bc
-        call want_int
-        call next_tok
-        call emit_push
+        call int_push
         call e_and
         call want_int
         pop bc
@@ -4444,9 +4671,7 @@ e_and:  call e_not
 .l:     ld a,K_AND
         call is_kw
         ret nz
-        call want_int
-        call next_tok
-        call emit_push
+        call int_push
         call e_not
         call want_int
         ld bc,0A3A2h
@@ -4533,9 +4758,7 @@ e_shift:                        ; x SHL n / x SHR n (logical shift, count 0-15),
         ret nz
         ld c,1
 .go:    push bc
-        call want_int
-        call next_tok
-        call emit_push                ; push hl
+        call int_push
         call e_add
         call want_int
         pop bc
@@ -4614,9 +4837,7 @@ e_mod:  call e_idiv
 .l:     ld a,K_MOD
         call is_kw
         ret nz
-        call want_int
-        call next_tok
-        call emit_push
+        call int_push
         call e_idiv
         call want_int
         EM2 0D1h,0EBh
@@ -4643,9 +4864,7 @@ e_mul:  call e_unary
         ld a,'/'
         call is_p
         ret nz
-        call want_int
-        call next_tok
-        call emit_push
+        call int_push
         call e_unary
         call want_int
         EM2 0D1h,0EBh           ; '/' = integer division (no float)
@@ -4707,7 +4926,21 @@ primary:
         ld de,nbuf
         call find_in
         jr c,.var
-        add a,a                 ; predefined function
+        cp BI_MIN
+        jr c,.bf
+        cp BI_ERR
+        jr nc,.bf
+        push af                 ; the newer functions need the parenthesis: a variable can have the same name
+        call save_lex
+        call next_lp
+        push af
+        call restore_lex
+        pop af
+        jr z,.bg
+        pop af
+        jr .var
+.bg:    pop af
+.bf:    add a,a                 ; predefined function
         ld e,a
         ld d,0
         ld hl,bijump
@@ -4802,7 +5035,12 @@ primary:
         ld a,(etype)
         or a
         ret nz                  ; string: HL is already the pointer
-        EM4 5Eh,23h,56h,0EBh    ; ld e,(hl) ; inc hl ; ld d,(hl) ; ex de,hl
+        ld a,(bytef)
+        or a
+        jr z,.w16
+        EM3 6Eh,26h,0           ; ld l,(hl) ; ld h,0
+        ret
+.w16:   EM4 5Eh,23h,56h,0EBh    ; ld e,(hl) ; inc hl ; ld d,(hl) ; ex de,hl
         ret
 .ni:    cp T_P
         jp nz,err_syntax
@@ -4839,10 +5077,14 @@ bitab:  dc "LEN","ASC","VAL","ABS","SGN","RND","PEEK","CHR$"
         dc "UBOUND","POINT","COLLISION","BASE","VDP","STICK","STRIG","VREAD$"
         dc "EOF","DATAWIN","MAPPERSEGS","MGET","VARPTR","MALLOC","LOF","MKI$"
         dc "CVI","DPEEK","STRING$","SPACE$","HEX$","INSTR"
+        dc "MIN","MAX","MULDIV","SIN","COS","UCASE$","LCASE$","LTRIM$","RTRIM$"
+        dc "SQR","BIT","ROL","ROR","BIN$","OCT$","INPUT$","SPC","ERR"
         db 0
 bijump: dw bi_len, bi_asc, bi_val, bi_abs, bi_sgn, bi_rnd, bi_peek, bi_chr, bi_str
         dw bi_left, bi_right, bi_mid, bi_inkey, bi_timer, bi_vpeek, bi_inp, bi_ubound, bi_point, bi_coll
         dw bi_base, bi_vdp, bi_stick, bi_strig, bi_vread, bi_eof, bi_datawin, bi_mapsegs, bi_mget, bi_varptr, bi_malloc, bi_lof, bi_mki, bi_cvi, bi_dpeek, bi_string, bi_space, bi_hex, bi_instr
+        dw bi_min, bi_max, bi_muldiv, bi_sin, bi_cos, bi_ucase, bi_lcase, bi_ltrim, bi_rtrim
+        dw bi_sqr, bi_bit, bi_rol, bi_ror, bi_bin, bi_oct, bi_inpt, bi_space, bi_err
 
 open_paren:
         ld a,'('
@@ -5129,9 +5371,7 @@ chk_asm:                        ; the source has "__ASM" or "OPTION ASM": QASM.O
 .n:     inc hl
         jr .l
 .go:    ld hl,s_ovl
-        ld (namep),hl
-        call mk_fcb
-        ld de,fcb
+        call mkfcb_nd
         call open_tool
         or a
         jr z,.o
@@ -5277,10 +5517,14 @@ st_assign:
         call arr_elem           ; HL = element address
         ld a,(etype)
         push af
+        ld a,(bytef)            ; the right side may reach other arrays: the flag must survive it
+        push af
         call emit_push
         ld a,'='
         call expect_p
         call expr
+        pop af
+        ld (bytef),a
         pop af
         ld b,a
         ld a,(etype)
@@ -5290,8 +5534,7 @@ st_assign:
         ld a,(etype)
         or a
         jr nz,.astr
-        call emit_i
-        db 5,7Dh,12h,13h,7Ch,12h        ; ld a,l ; ld (de),a ; inc de ; ld a,h ; ld (de),a
+        call emit_st_elem
         ret
 .astr:  EMCALL RT_SCOPY
         ret
@@ -5772,6 +6015,16 @@ st_poke:
         EM3 0D1h,7Dh,12h        ; pop de ; ld a,l ; ld (de),a
         ret
 
+emit_st_elem:                   ; HL (value) -> element at (DE): one byte or one word
+        ld a,(bytef)
+        or a
+        jr z,.w
+        EM2 7Dh,12h             ; ld a,l ; ld (de),a
+        ret
+.w:     call emit_i
+        db 5,7Dh,12h,13h,7Ch,12h        ; ld a,l ; ld (de),a ; inc de ; ld a,h ; ld (de),a
+        ret
+
 emit_poll:                      ; loop end: call RT_POLL if the program uses ON INTERVAL ... CALL (all registers kept)
         ld a,(ipoll)
         or a
@@ -5786,10 +6039,13 @@ emit_poll:                      ; loop end: call RT_POLL if the program uses ON 
         pop bc
         ret
 
-st_on:                          ; ON INTERVAL frames CALL sub | ON INTERVAL frames ISR sub
+st_on:                          ; ON INTERVAL frames CALL sub | ON INTERVAL frames ISR sub | ON ERROR GOTO label
+        ld a,K_ERROR
+        call is_kw
+        jp z,st_onerr
         ld a,K_INTERVAL
         call is_kw
-        jp nz,err_syntax
+        jp nz,st_onev
         call next_tok
         call eip
         ld c,0
@@ -5808,6 +6064,22 @@ st_on:                          ; ON INTERVAL frames CALL sub | ON INTERVAL fram
         inc c
 .cl:    push bc
         call next_tok
+        call thunk_sub
+        EM1 0E1h                ; pop hl (frames)
+        ld a,11h
+        call emit_jabs          ; ld de,thunk
+        pop bc
+        ld hl,RT_ONISR
+        ld a,c
+        or a
+        jr nz,.em
+        ld a,1
+        ld (ipoll),a
+        ld hl,RT_ONINT
+.em:    ld a,0CDh
+        jp emit_jabs
+
+thunk_sub:                      ; token = a SUB without parameters: emits jp over ; call sub ; ret ; over: -> HL = address of the call
         call need_id
         call find_func
         jp c,err_label
@@ -5833,20 +6105,161 @@ st_on:                          ; ON INTERVAL frames CALL sub | ON INTERVAL fram
         EM1 0C9h                ; ret
         ld hl,ovchain
         call patch_chain
-        EM1 0E1h                ; pop hl (frames)
         pop hl                  ; thunk address
-        ld a,11h
-        call emit_jabs          ; ld de,thunk
-        pop bc
-        ld hl,RT_ONISR
-        ld a,c
+        ret
+
+emit_stb:                       ; B = value, HL = address: emits ld a,B ; ld (HL),a
+        push hl
+        ld a,3Eh
+        call emit_a
+        ld a,b
+        call emit_a
+        pop hl
+        ld a,32h
+        jp emit_jabs
+
+st_onev:                        ; ON STRIG(n) CALL sub | ON KEY(n) CALL sub (n = 1-5: F1-F5) | ON SPRITE CALL sub
+        IFDEF ROMMODE
+        ld a,(curseg)
         or a
-        jr nz,.em
+        jp nz,err_mode          ; the event routine has to be reachable from every segment: only the fixed one
+        ENDIF
+        ld a,K_SPRITE
+        call is_kw
+        ld bc,0200h             ; B = type, C = parameter (is_kw destroys B)
+        jr z,.sp
+        call need_id
+        ld hl,tbuf
+        ld de,s_strig
+        call str_eq
+        ld b,1
+        jr z,.pa
+        ld hl,tbuf
+        ld de,s_key
+        call str_eq
+        jp nz,err_syntax
+        ld b,3
+.pa:    push bc
+        call next_open
+        call need_num
+        ld a,(tval)
+        pop bc
+        ld c,a
+        push bc
+        call next_tok
+        call close_paren
+        pop bc
+        ld a,b
+        cp 3
+        jr nz,.cl
+        ld a,c                  ; KEY(n): row * 16 + bit of the key in the keyboard matrix
+        dec a
+        cp 5
+        jp nc,err_syntax
+        ld hl,keytab
+        ld e,a
+        ld d,0
+        add hl,de
+        ld c,(hl)
+        jr .cl
+.sp:    push bc
+        call next_tok
+        pop bc
+.cl:    push bc
+        ld a,K_CALL
+        call is_kw
+        jp nz,err_syntax
+        call next_tok
+        call thunk_sub          ; HL = thunk
+        pop bc
+        ld (tmpv),bc
+        push hl
+        ld bc,8
+        call alloc_data
+        ld (tmps),hl            ; the record
+        pop hl
+        ld a,21h
+        call emit_jabs          ; ld hl,thunk
+        ld hl,(tmps)
+        ld de,5
+        add hl,de
+        ld a,22h
+        call emit_jabs          ; ld (record+5),hl
+        ld a,(tmpv+1)
+        ld b,a
+        ld hl,(tmps)
+        inc hl
+        inc hl
+        call emit_stb           ; type
+        ld a,(tmpv)
+        ld b,a
+        ld hl,(tmps)
+        inc hl
+        inc hl
+        inc hl
+        call emit_stb           ; parameter
+        ld hl,(tmps)
+        ld a,21h
+        call emit_jabs          ; ld hl,record
+        ld a,15
+        call lib_get
+        ld a,11h
+        call emit_jabs          ; ld de,event routine
+        ld a,16
+        call lib_call
         ld a,1
         ld (ipoll),a
-        ld hl,RT_ONINT
-.em:    ld a,0CDh
-        jp emit_jabs
+        ret
+
+keytab: db 65h,66h,67h,70h,71h  ; F1-F5: matrix row * 16 + bit
+s_strig: db "STRIG",0
+s_key:  db "KEY",0
+
+st_onerr:                       ; ON ERROR GOTO label (0 = off): .COM and BIN
+        IFDEF ROMMODE
+        jp err_mode
+        ELSE
+        call next_tok
+        ld a,K_GOTO
+        call is_kw
+        jp nz,err_syntax
+        call next_tok
+        ld a,(ttype)
+        cp T_NUM
+        jr nz,.lb
+        ld hl,(tval)
+        ld a,h
+        or l
+        jr nz,.lb
+        EM3 21h,0,0             ; ld hl,0
+        call next_tok
+        jr .em
+.lb:    ld a,21h                ; ld hl,label
+        call jump_target
+.em:    EM1 0AFh                ; xor a
+        EMCALL RT_ERRC
+        ret
+        ENDIF
+
+st_resume:                      ; RESUME label: the handler is over and the program goes on at the label
+        IFDEF ROMMODE
+        jp err_mode
+        ELSE
+        EM2 3Eh,1               ; ld a,1
+        EMCALL RT_ERRC
+        jp st_goto
+        ENDIF
+
+st_error:                       ; ERROR n: raises the error n
+        call expr_i
+        EM2 3Eh,2
+        EMCALL RT_ERRC
+        ret
+
+bi_err: call next_tok           ; ERR: number of the last error
+        call emit_i
+        db 6,3Ah,low ERRN,high ERRN,6Fh,26h,0
+        jp set_int
 
 st_interval:                    ; INTERVAL ON | INTERVAL OFF
         ld a,K_ON
@@ -5902,8 +6315,7 @@ st_input:
         jr nz,.q
         call emit_strlit
         EMCALL RT_PSTR
-        call next_tok
-        call is_comma
+        call next_comma
         jr nz,.semi
         ld c,0
         call next_tok
@@ -5963,6 +6375,22 @@ st_dim:
         cp T_ID
         jr nz,.nmp
         ld hl,tbuf
+        ld de,s_as
+        call str_eq
+        jr nz,.nas
+        call next_tok           ; DIM x(n) AS BYTE: one byte per element (the record counts it with bit 14 set)
+        ld a,(ttype)
+        cp T_ID
+        jp nz,err_syntax
+        ld hl,tbuf
+        ld de,s_byte
+        call str_eq
+        jp nz,err_syntax
+        ld a,2
+        ld (mapf),a
+        call next_tok
+        jr .nmp
+.nas:   ld hl,tbuf
         ld de,s_mapper
         call str_eq
         jr nz,.nmp
@@ -5986,7 +6414,17 @@ st_dim:
         ld b,e
         ld c,0
         jr .go
-.int:   add hl,hl
+.int:   ld a,(mapf)
+        cp 2
+        jr nz,.i2
+        ld a,d
+        and 0C0h
+        jp nz,err_mem           ; AS BYTE: at most 16383 elements (bit 14 of the count is the flag)
+        ld b,d                  ; bytes = elements
+        ld c,e
+        set 6,d
+        jr .go
+.i2:    add hl,hl
         ld b,h
         ld c,l
 .go:    push de                 ; number of elements
@@ -5999,8 +6437,10 @@ st_dim:
         pop de
         pop hl
         ld a,(mapf)
-        or a
-        jr nz,.map
+        dec a
+        jr z,.map
+        xor a
+        ld (mapf),a
         call new_rec
 .cm:    ld a,','
         call is_p
@@ -6176,12 +6616,7 @@ reg_func:                       ; token = SUB/FUNCTION: creates the record with 
         dec a
         ld c,a                  ; parameter index
         ld a,(npart)
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld de,PART
         add hl,de
         ex de,hl
@@ -6394,6 +6829,8 @@ emit_arrref:                    ; token = name: emits push base ; push number of
         ld b,(hl)
         bit 7,b
         jp nz,err_type
+        bit 6,b
+        jp nz,err_type          ; an array of bytes cannot be passed to a routine
         ld a,b
         or c
         jp z,err_type           ; not an array
@@ -6631,12 +7068,7 @@ begin_func:                     ; token = name; C = 1 SUB / 2 FUNCTION
         add hl,de
         ld a,(hl)
         add a,c
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld de,PART
         add hl,de
         push hl
@@ -6784,12 +7216,7 @@ end_func:                       ; C = 1 SUB / 2 FUNCTION
         ld a,(nloc)
         or a
         jr z,.dn
-        ld l,a
-        ld h,0
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        add hl,hl
+        call a_x16
         ld b,h
         ld c,l
         ld hl,LOCT
@@ -7196,8 +7623,7 @@ st_const:
         ld (hl),e
         inc hl
         ld (hl),d
-        call next_tok
-        call is_comma
+        call next_comma
         ret nz
         call next_tok
         jr .l
@@ -7376,7 +7802,12 @@ bi_ubound:                      ; UBOUND(array): maximum index (also for an arra
         ld e,(hl)
         inc hl
         ld d,(hl)
-        res 7,d                 ; (array in the mapper: bit 15 = flag)
+        bit 7,d
+        jr z,.nm
+        res 7,d                 ; (array in the mapper: bit 15 = flag, bit 14 is part of the count)
+        jr .cn
+.nm:    res 6,d                 ; (array of bytes: bit 14 = flag)
+.cn:
         ld a,d
         or e
         jp z,err_type
@@ -7656,8 +8087,7 @@ st_read:                        ; READ variabile[, variabile...]
         pop af
         or a
         jr nz,.astr
-        call emit_i
-        db 5,7Dh,12h,13h,7Ch,12h
+        call emit_st_elem
         jr .more
 .astr:  EMCALL RT_SCOPY
 .more:  ld a,','
@@ -7989,8 +8419,7 @@ st_copy:                        ; COPY (x1,y1)-(x2,y2)[, pagina] TO (x3,y3)[, pa
         call emit_xy_raw
         call is_comma
         jr nz,.go
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.op                ; pagina omessa
         call expr_i
         ld hl,CDP
@@ -8021,9 +8450,7 @@ st_preset:
         ld hl,RT_GPRESET
 pset_common:
         push hl
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         call emit_defcol
         call emit_optcol
         call is_comma
@@ -8038,9 +8465,7 @@ pset_common:
         jp emit_jabs
 
 st_circle:                      ; CIRCLE (x,y), r[, color[, start[, end[, aspect]]]]  (degrees, aspect in %)
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         call carg_GX2
         ld a,(usewin)
         or a
@@ -8053,16 +8478,14 @@ st_circle:                      ; CIRCLE (x,y), r[, color[, start[, end[, aspect
         db 22,21h,0,0,22h,low GY2,high GY2,21h,68h,1,22h,low CEND,high CEND,21h,64h,0,22h,low CASP,high CASP,0AFh,32h,low GFLG,high GFLG
         call is_comma
         jp nz,.go
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.arc               ; colore omesso
         call arg_GCOL
         call is_comma
         jp nz,.go
 .arc:   call emit_i             ; GFLG = 1 (arco/ellisse)
         db 5,3Eh,1,32h,low GFLG,high GFLG
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.end               ; start omitted
         call arg_GY2
         call is_comma
@@ -8088,9 +8511,7 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         jp z,st_lineinput
         call is_lp
         jr nz,.cur
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         jr .dash
 .cur:   call emit_i             ; without a first point: from the last graphic point
         db 12,2Ah,low LASTX,high LASTX,22h,low GX1,high GX1,2Ah,low LASTY,high LASTY,22h,low GY1,high GY1
@@ -8104,8 +8525,7 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         db 4,0AFh,32h,low GFLG,high GFLG
         call is_comma
         jr nz,.go
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.flag              ; colore omesso: ", , B"
         call arg_GCOL
         call is_comma
@@ -8133,8 +8553,7 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         call emit_a
         ld hl,GFLG
         call emit_w
-        call next_tok
-        call is_comma
+        call next_comma
         jr nz,.go
 .op:    call next_tok
         call parse_op
@@ -8144,9 +8563,7 @@ st_line:                        ; LINE [(x1,y1)]-(x2,y2)[, colore[, B|BF]]  |  L
         ret
 
 st_paint:                       ; PAINT (x,y)[, colore[, bordo]]
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         call emit_defcol
         call emit_i             ; border = -1 (like the color)
         db 6,21h,0FFh,0FFh,22h,low GX2,high GX2
@@ -8164,6 +8581,7 @@ s_far:  db "FAR",0
 s_isr:  db "ISR",0
 s_off:  db "OFF",0
 s_mapper: db "MAPPER",0
+s_byte: db "BYTE",0
 s_sw:   db "S",0
 
 arr_ref_stmt:                   ; integer array (with or without "()") -> ARRB, ARRC
@@ -8180,9 +8598,7 @@ st_get:                         ; GET (x1,y1)-(x2,y2), array   |   GET #n [, rec
         ld a,'#'
         call is_p
         jp z,st_fget
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         ld a,'-'
         call expect_p
         ld de,GX2
@@ -8194,9 +8610,7 @@ st_get:                         ; GET (x1,y1)-(x2,y2), array   |   GET #n [, rec
         ret
 
 st_gput:                        ; PUT (x,y), array[, PSET|PRESET|AND|OR|XOR]
-        ld de,GX1
-        ld bc,GY1
-        call emit_xy
+        call emit_xy11
         call comma
         call arr_ref_stmt
         call emit_i             ; default action XOR
@@ -8326,8 +8740,7 @@ st_put:                         ; PUT SPRITE plane, (x,y)[, color[, pattern]]  o
         db 6,21h,0FFh,0FFh,22h,low GY1,high GY1
         call is_comma
         jr nz,.go
-        call next_tok
-        call is_comma
+        call next_comma
         jr z,.pat               ; colore omesso
         call arg_GCOL
         call is_comma

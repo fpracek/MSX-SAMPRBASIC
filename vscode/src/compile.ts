@@ -8,7 +8,7 @@ export const ERROR_TEXT: Record<number, string> = {
   6: "ELSE / END IF / NEXT / WEND without a block", 7: "Duplicate name", 8: "Too many variables, labels or blocks", 9: "Program too big",
   10: "Source too big", 11: "File read error", 12: "File write error", 13: "Not allowed with the chosen OPTION", 14: "Type mismatch or undeclared array",
   15: "Program data too big", 16: "Runtime file (RT.BIN) not found", 17: "Assembler: syntax or operand error", 18: "Assembler: value or jump out of range",
-  19: "Assembler: duplicate symbol or missing __ENDASM", 20: "Assembler overlay (QASM.OVL) not found",
+  19: "Assembler: duplicate symbol or missing __ENDASM", 20: "Overlay file not found (QASM.OVL for the assembler, LIBX.OVL / LIBXR.OVL / LIBXB.OVL for the library functions)",
 };
 
 export interface Diagnostic { file: string; line: number; code: number; message: string; }

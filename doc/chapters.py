@@ -40,6 +40,7 @@ CH('Installation and start', [
                ['RT.BIN', 'The runtime of the compiled program'],
                ['RTD.BIN', 'Runtime with debugger (for OPTION DEBUG)'],
                ['QASM.OVL', 'The inline assembler (for __ASM)'],
+               ['LIBX.OVL, LIBXR.OVL, LIBXB.OVL', 'Library routines (MIN, MAX, MULDIV, SIN, COS, SQR, BIT, ROL, ROR, UCASE$, LCASE$, LTRIM$, RTRIM$, BIN$, OCT$, INPUT$, ON STRIG/KEY/SPRITE): for .COM, cartridges and BIN programs; needed only by the programs that use them'],
                ['QBCR.COM, RTROM.BIN, RTROMD.BIN', 'To produce ROM cartridges'],
                ['QBCB.COM, RTBIN.BIN', 'To produce BIN programs for MSX-BASIC'],
                ['HELP.TXT, HELP.IDX', 'The online help (optional)']], [150, 330]),
@@ -142,7 +143,7 @@ CH('Inline assembler', [
             "A block can hold about 1900 bytes of machine code, data included: the assembler writes the bytes as text in a buffer of 8960 characters (error 18 when it is full). For a larger program split it in several blocks, or in SUBs.",
             "All registers may be modified except <b>IX</b> (routine frame); the stack must be left balanced.",
             "The debugger does not stop inside the blocks. It also works in cartridges.",
-            "Errors 17-20: syntax, value out of range, duplicate symbol / missing __ENDASM, QASM.OVL not found."]),
+            "Errors 17-20: syntax, value out of range, duplicate symbol / missing __ENDASM, overlay file (QASM.OVL or LIBX.OVL) not found."]),
 ])
 
 CH('The debugger', [
@@ -203,7 +204,7 @@ CH('Programs for MSX-BASIC (BIN)', [
 CH('Working directory (MSX-DOS 2)', [
     ('p', "With MSX-DOS 2 (and Nextor) programs live in folders. The rule is simple: <b>the working directory is always that of the open file</b>, for normal programs "
           "and for cartridges. The source, the compiled program (.COM, .ROM) and the files read or written by the program live in the project folder; the tools "
-          "(SAMPRBAS.COM, QBC.COM, RT.BIN, QASM.OVL...) stay in their own folder and are found automatically."),
+          "(SAMPRBAS.COM, QBC.COM, RT.BIN, QASM.OVL, LIBX.OVL...) stay in their own folder and are found automatically."),
     ('ul', ["From the command line you can give a path: <font face='Courier'>SAMPRBAS \\GAMES\\TEST</font> enters GAMES and opens TEST.SPB (or creates it).",
             "File &gt; Open... shows the folders and you navigate through them; when you open a file the working directory is that of the file.",
             "F5 compiles and runs the program in the project folder, and on return the editor is still there.",
@@ -246,9 +247,9 @@ CH('Errors and limits', [
                ['13', "Not allowed with the chosen OPTION"], ['14', 'Incompatible types or undeclared array'],
                ['15', 'Program data too large'], ['16', 'RT.BIN not found'],
                ['17', 'Assembler: syntax or operand'], ['18', 'Assembler: value or jump out of range'],
-               ['19', 'Assembler: duplicate symbol or missing __ENDASM'], ['20', 'QASM.OVL not found']], [40, 440]),
+               ['19', 'Assembler: duplicate symbol or missing __ENDASM'], ['20', 'Overlay not found (QASM.OVL, LIBX.OVL, LIBXR.OVL or LIBXB.OVL)']], [40, 440]),
     ('h', 'Limits'),
-    ('ul', ["Source: about 13.5 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.",
+    ('ul', ["Source: about 12.6 KB per file (also for cartridges). Compiled program: 16 KB; for cartridges, several segments, each with its own file.",
             "96 labels; 100 variables and arrays; 20 SUB/FUNCTION (8 parameters each); 24 nested blocks.",
             "Names significant to 11 characters; strings of 255 characters; integers from -32768 to 32767.",
             "In OPTION NUMBERED about 590 lines; three files open at the same time."]),

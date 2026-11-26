@@ -38,7 +38,14 @@ PEEK         POKE
 DPEEK        MEMFILL
 SHL          STRING$
 HEX$         INSTR
-ON INTERVAL  SLEEP
+MIN          MULDIV
+SIN          SWAP
+UCASE$       LTRIM$
+SQR          BIT
+BIN$         INPUT$
+SPC          ON ERROR
+ON STRIG     ON INTERVAL
+SLEEP
 
 SCREEN AND GRAPHICS
 SCREEN       PSET
@@ -521,6 +528,7 @@ DIM
 
 DIM name(n) [, name$(m) ...]
 DIM name(n) MAPPER
+DIM name(n) AS BYTE
 
 Declares arrays of integers or strings
 with indexes from 0 to n (so n+1
@@ -531,7 +539,19 @@ are passed to SUB and FUNCTION by
 writing a(). With MAPPER (only .COM
 and cartridges with a RAM mapper) an
 integer array lives in the RAM mapper,
-up to 32768 elements.
+up to 32768 elements. DIM name(n) AS
+BYTE makes an array of bytes: one byte
+per element instead of two, so it
+takes half the memory and is a little
+faster; each element holds 0-255 (a
+larger value keeps its low 8 bits, -1
+gives 255). Byte arrays can be used
+everywhere an integer array can,
+except as a parameter of a
+SUB/FUNCTION (they cannot be passed)
+and with MAPPER; UBOUND, VARPTR, READ
+and SWAP work on them (SWAP only on
+16-bit elements).
 
 Example:
   DIM a(4), n$(2)
@@ -1000,6 +1020,285 @@ Example:
   PRINT INSTR(6, s$, "o")
   PRINT INSTR(s$, "xyz")
 See also: MID$, LEFT$, LEN
+MIN
+---
+
+MIN(a, b)
+MAX(a, b)
+
+The smaller or the larger of two
+16-bit signed values. The routine is
+added to the program (about 20 bytes)
+the first time it is used in a
+segment. MIN and MAX followed by a
+parenthesis are functions: a variable
+called MIN or MAX (without
+parenthesis) still works.
+
+Example:
+  PRINT MIN(3, 5); MAX(-4, -9)
+  x = MAX(0, MIN(x, 255))
+See also: ABS, SGN
+MULDIV
+------
+
+MULDIV(a, b, c)
+
+a * b / c computed with a 32-bit
+intermediate product, signed,
+truncated toward zero: no overflow in
+the multiplication as long as the
+result fits 16 bits. Use it for fixed-
+point and proportions (MULDIV(x, 3,
+5), MULDIV(angle, 360, 256)). c = 0
+gives 0. About 100 bytes are added to
+the program the first time it is used
+in a segment.
+
+Example:
+  PRINT MULDIV(300, 200, 100)
+  PRINT MULDIV(-7, 3, 2)
+  PRINT MULDIV(25000, 3, 5)
+See also: SHL, OPERATORS
+SIN
+---
+
+SIN(angle)
+COS(angle)
+
+Sine and cosine with integers: the
+angle is in 256ths of a turn (64 = 90
+degrees, 128 = 180; only the low 8
+bits count, so negative angles and
+angles above 255 work) and the result
+is the function times 127, from -127
+to 127. Multiply by a radius and
+shift: x = cx + (r * COS(a)) SHR 7, or
+use MULDIV. A table of 65 bytes plus
+about 40 of code is added to the
+program the first time SIN or COS is
+used in a segment.
+
+Example:
+  FOR a = 0 TO 255 STEP 32
+    PRINT a; SIN(a); COS(a)
+  NEXT a
+See also: MULDIV, SHR
+SWAP
+----
+
+SWAP a, b
+
+Exchanges the values of two integer
+variables or array elements of 16 bits
+(SWAP x, y, SWAP v(i), v(j)), also a
+variable with an element. Strings and
+arrays of bytes are not accepted.
+
+Example:
+  a = 5 : b = 9
+  SWAP a, b
+  PRINT a; b
+  DIM v(3)
+  v(1) = 1 : v(2) = 2
+  SWAP v(1), v(2)
+  PRINT v(1); v(2)
+See also: DIM, LET
+UCASE$
+------
+
+UCASE$(s$)
+LCASE$(s$)
+
+A copy of the string with the letters
+A-Z in capitals (UCASE$) or in lower
+case (LCASE$). Characters that are not
+letters are unchanged.
+
+Example:
+  PRINT UCASE$("Hello World 1")
+  PRINT LCASE$("Hello World 1")
+See also: LEFT$, INSTR
+LTRIM$
+------
+
+LTRIM$(s$)
+RTRIM$(s$)
+
+The string without its leading spaces
+(LTRIM$) or without its trailing
+spaces (RTRIM$).
+
+Example:
+  PRINT "[" + LTRIM$("  ab  ") + "]"
+  PRINT "[" + RTRIM$("  ab  ") + "]"
+See also: MID$, LEN
+SQR
+---
+
+SQR(n)
+
+Integer square root, rounded down
+(SQR(10) is 3); a negative value gives
+0. About 55 bytes are added to the
+program the first time it is used in a
+segment.
+
+Example:
+  PRINT SQR(144); SQR(15)
+  d = SQR(dx * dx + dy * dy)
+See also: MULDIV, SIN
+BIT
+---
+
+BIT(n, b)
+ROL(n, k)
+ROR(n, k)
+
+BIT gives bit b (0 = lowest, taken
+modulo 16) of the 16-bit value n: 0 or
+1. ROL and ROR rotate the 16 bits left
+or right by k places (modulo 16): the
+bits that leave on one side come back
+on the other. For plain shifts see SHL
+and SHR.
+
+Example:
+  PRINT BIT(5, 0); BIT(5, 1); BIT(5, 
+    2)
+  PRINT ROL(&H8001, 1)
+  PRINT ROR(1, 1)
+See also: SHL, AND
+BIN$
+----
+
+BIN$(n)
+OCT$(n)
+
+The text of the 16-bit value in binary
+or in octal, without leading zeros
+(negative values are shown as 16 bits:
+BIN$(-1) is sixteen 1, OCT$(-1) is
+177777). The counterpart of HEX$.
+
+Example:
+  PRINT BIN$(10); " "; OCT$(64); " "; 
+    HEX$(255)
+See also: HEX$, STR$, VAL
+INPUT$
+------
+
+INPUT$(n)
+
+Waits until n keys have been pressed
+(without showing them) and returns
+them as a string; n is at most 255.
+Unlike INPUT it does not wait for
+ENTER.
+
+Example:
+  PRINT "Press 3 keys"
+  k$ = INPUT$(3)
+  PRINT k$
+See also: INKEY$, INPUT
+SPC
+---
+
+SPC(n)
+
+n spaces, the same as SPACE$(n): PRINT
+"a"; SPC(5); "b".
+
+Example:
+  PRINT "a"; SPC(5); "b"
+See also: SPACE$
+ON ERROR
+--------
+
+ON ERROR GOTO label
+ON ERROR GOTO 0
+RESUME label
+ERR
+ERROR n
+
+ON ERROR GOTO label: when a run-time
+error happens (subscript out of range,
+division by zero, file not found...)
+the program does not stop: it goes on
+at the label, ERR holds the number of
+the error (MSX-BASIC numbers: 4 out of
+DATA, 5 illegal function call, 7 out
+of string space, 9 subscript out of
+range, 11 division by zero, 13 type
+mismatch, 52 bad file number, 53 file
+not found, 54 bad file mode, 55 file
+already open, 57 disk or I/O error, 62
+input past end). The handler ends with
+RESUME label, which re-enables the
+trap and continues at the label; an
+error inside the handler, before
+RESUME, is fatal. ON ERROR GOTO 0
+removes the handler. ERROR n raises
+the error n by hand (without a
+handler: Unprintable error). Limits:
+the statement that failed cannot be
+repeated (RESUME and RESUME NEXT of
+MSX-BASIC are not available: choose
+the label), the SUB or FUNCTION calls
+in progress are abandoned (execute ON
+ERROR at the main level) and it is
+available in .COM and BIN programs,
+not in cartridges.
+
+Example:
+  ON ERROR GOTO oops
+  DIM a(3)
+  a(9) = 1
+  PRINT "not here"
+  oops:
+  PRINT "error"; ERR
+  RESUME fine
+  fine:
+  ON ERROR GOTO 0
+  PRINT "done"
+See also: DIM, GOTO
+ON STRIG
+--------
+
+ON STRIG(n) CALL sub
+ON KEY(n) CALL sub
+ON SPRITE CALL sub
+
+Events: the SUB (without parameters)
+is called when the fire button n (0 =
+space bar, 1-4 = joystick buttons; see
+STRIG) goes down, when the function
+key F1-F5 (n = 1-5) goes down, or when
+the VDP signals a collision between
+sprites. Like ON INTERVAL ... CALL the
+check is made at the end of every loop
+and while SLEEP waits, and only once
+for each press (the key has to be
+released before it counts again); the
+ON statement must come in the source
+before the loops that should check it.
+Several events can be active at the
+same time (one ON statement for each
+button or key). In a cartridge the ON
+statement must be in the fixed segment
+(file 000). While a handler runs, no
+other handler is started.
+
+Example:
+  n = 0
+  SUB shot
+    SHARED n
+    n = n + 1
+  END SUB
+  ON STRIG(0) CALL shot
+  FOR i = 1 TO 500 : SLEEP 1 : NEXT i
+  PRINT n
+See also: ON INTERVAL, STRIG
 ON INTERVAL
 -----------
 
@@ -2088,7 +2387,8 @@ your own); DOS programs only, not
 cartridges. Errors: 17 syntax/operand,
 18 value or jump out of range, 19
 duplicate symbol or missing __ENDASM,
-20 QASM.OVL not found.
+20 overlay (QASM.OVL, LIBX.OVL...) not
+found.
 
 Example:
   count = 0
@@ -2119,27 +2419,38 @@ clears all breakpoints; V next page of
 variables; E asks for a variable name
 (local, parameter, global, array
 element such as V(3) or N$) and shows
-its value; Q ends the program. Inside
-a SUB the local variables and
-parameters appear first with the >
-prefix. CTRL-STOP while running re-
-enters the debugger. The program
-screen stays intact. In cartridges
-OPTION DEBUG alone follows the lines
-only; OPTION DEBUG GLOBALS also shows
-the global variables and OPTION DEBUG
-ALL the local variables and parameters
-too (banked cartridges: ASCII8,
-ASCII16, KONAMI, SCC; the E command is
-not available). The tables go in the
-last segment, and the debugger takes
-about 2 KB of the fixed segment 0, so
-place OPTION DEBUG after the part of
-file 000 you do not need to follow:
-hooks are inserted only from that
-point and in all the other segments.
-Normal programs (without OPTION DEBUG)
-pay nothing.
+its value; M shows the VRAM of the
+program (.COM programs): 16 rows of 8
+bytes with their ASCII, UP/DOWN scroll
+one row, LEFT/RIGHT one page, G asks
+for a hexadecimal address, N P C A S
+jump to the name, pattern, color,
+sprite attribute and sprite pattern
+tables computed from the VDP registers
+the program had set (shown at the
+bottom), Q or ESC go back; the screen
+of the debugger itself is hidden: what
+you see is the VRAM of your program. Q
+ends the program. Inside a SUB the
+local variables and parameters appear
+first with the > prefix. CTRL-STOP
+while running re-enters the debugger.
+The program screen stays intact. In
+cartridges OPTION DEBUG alone follows
+the lines only; OPTION DEBUG GLOBALS
+also shows the global variables and
+OPTION DEBUG ALL the local variables
+and parameters too (banked cartridges:
+ASCII8, ASCII16, KONAMI, SCC; the E
+command is not available). The tables
+go in the last segment, and the
+debugger takes about 2 KB of the fixed
+segment 0, so place OPTION DEBUG after
+the part of file 000 you do not need
+to follow: hooks are inserted only
+from that point and in all the other
+segments. Normal programs (without
+OPTION DEBUG) pay nothing.
 
 Example:
   OPTION DEBUG
@@ -2278,7 +2589,7 @@ LIMITS
 
 Compiler limits
 
-Source about 13.5 KB per file (also in
+Source about 12.6 KB per file (also in
 cartridges); program 16 KB; 96 labels;
 100 variables and arrays; 20
 SUB/FUNCTION (64 in a cartridge; 8
@@ -2319,7 +2630,13 @@ the program you return to the editor.
 With OPTION TARGET you get a NAME.ROM
 cartridge instead. Files needed on the
 disk: SAMPRBAS.COM, QBC.COM, RT.BIN
-(and RTD.BIN for debugging, QBCR.COM
-and RTROM.BIN for cartridges, QASM.OVL
-for __ASM).
+(and RTD.BIN for debugging, QBCR.COM,
+RTROM.BIN and LIBXR.OVL for
+cartridges, QBCB.COM, RTBIN.BIN and
+LIBXB.OVL for BIN programs, QASM.OVL
+for __ASM, LIBX.OVL for the library
+functions MIN, MAX, MULDIV, SIN, COS,
+SQR, BIT, ROL, ROR, UCASE$, LCASE$,
+LTRIM$, RTRIM$, BIN$, OCT$, INPUT$ and
+ON STRIG/KEY/SPRITE).
 See also: OPTION TARGET

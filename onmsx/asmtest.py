@@ -14,7 +14,7 @@ SJASM = r'E:\Dropbox\FAUSTO\SVILUPPI\MSX\sjasmplus-1.20.3.win\sjasmplus.exe'
 SRC = 0x4B00
 TRAP = 0x0040
 BASE = 0x1000
-EXT = {'CONTA': 0xC2C0, 'FLAG': 0xC2C0, 'NOME$': 0xC300, 'FINE': 0x3456}
+EXT = {'CONTA': 0xC2C4, 'FLAG': 0xC2D4, 'NOME$': 0xC314, 'FINE': 0x3456}
 
 
 def build():

@@ -31,6 +31,9 @@ def sj(*args):
 def build_all():
     sj('--raw=build/ldr.bin', 'ldr.asm')
     sj('--raw=build/qasm.ovl', 'qasm.asm')
+    sj('--raw=build/libx.ovl', 'libxovl.asm')
+    sj('-DROMMODE', '--raw=build/libxr.ovl', 'libxovl.asm')
+    sj('-DBINMODE', '--raw=build/libxb.ovl', 'libxovl.asm')
     sj('--raw=build/rt.bin', 'rtcom.asm')
     sj('-DROMMODE', '--raw=build/rtrom.bin', 'rtcom.asm')
     sj('-DDBGRT', '--raw=build/rtd.bin', 'rtcom.asm')
@@ -77,6 +80,10 @@ def run_cases(cases, wait_run=float(os.environ.get('QWAIT', '42'))):
     shutil.copy(os.path.join(BUILD, 'rtrom.bin'), os.path.join(DISK, 'RTROM.BIN'))
     shutil.copy(os.path.join(BUILD, 'rtd.bin'), os.path.join(DISK, 'RTD.BIN'))
     shutil.copy(os.path.join(BUILD, 'qasm.ovl'), os.path.join(DISK, 'QASM.OVL'))
+    for a, b in (('libx.ovl', 'LIBX.OVL'), ('libxr.ovl', 'LIBXR.OVL'), ('libxb.ovl', 'LIBXB.OVL')):
+        shutil.copy(os.path.join(BUILD, a), os.path.join(DISK, b))
+    if os.environ.get('NOLIBX'):                                              # test: the library overlay is missing -> error 20
+        os.remove(os.path.join(DISK, 'LIBX.OVL'))
     shutil.copy(os.path.join(BUILD, 'rtromd.bin'), os.path.join(DISK, 'RTROMD.BIN'))
     tf = os.path.join(HERE, 'testfiles')              # data files for the tests (INCBIN)
     if os.path.isdir(tf):

@@ -380,9 +380,10 @@
   "category": "Data and arrays",
   "syntax": [
    "DIM name(n) [, name$(m) ...]",
-   "DIM name(n) MAPPER"
+   "DIM name(n) MAPPER",
+   "DIM name(n) AS BYTE"
   ],
-  "description": "Declares arrays of integers or strings with indexes from 0 to n (so n+1 elements). Indexes are checked: out of range the program stops with an error. UBOUND(a) gives the last index. Arrays are passed to SUB and FUNCTION by writing a(). With MAPPER (only .COM and cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements.",
+  "description": "Declares arrays of integers or strings with indexes from 0 to n (so n+1 elements). Indexes are checked: out of range the program stops with an error. UBOUND(a) gives the last index. Arrays are passed to SUB and FUNCTION by writing a(). With MAPPER (only .COM and cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements. DIM name(n) AS BYTE makes an array of bytes: one byte per element instead of two, so it takes half the memory and is a little faster; each element holds 0-255 (a larger value keeps its low 8 bits, -1 gives 255). Byte arrays can be used everywhere an integer array can, except as a parameter of a SUB/FUNCTION (they cannot be passed) and with MAPPER; UBOUND, VARPTR, READ and SWAP work on them (SWAP only on 16-bit elements).",
   "example": "DIM a(4), n$(2)\nFOR i = 0 TO 4\n  a(i) = i * i\nNEXT i\nn$(1) = \"one\"\nPRINT a(3); n$(1); UBOUND(a)",
   "see": [
    "UBOUND",
@@ -885,6 +886,239 @@
    "MID$",
    "LEFT$",
    "LEN"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "MIN",
+   "MAX"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "MIN(a, b)",
+   "MAX(a, b)"
+  ],
+  "description": "The smaller or the larger of two 16-bit signed values. The routine is added to the program (about 20 bytes) the first time it is used in a segment. MIN and MAX followed by a parenthesis are functions: a variable called MIN or MAX (without parenthesis) still works.",
+  "example": "PRINT MIN(3, 5); MAX(-4, -9)\nx = MAX(0, MIN(x, 255))",
+  "see": [
+   "ABS",
+   "SGN"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "MULDIV"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "MULDIV(a, b, c)"
+  ],
+  "description": "a * b / c computed with a 32-bit intermediate product, signed, truncated toward zero: no overflow in the multiplication as long as the result fits 16 bits. Use it for fixed-point and proportions (MULDIV(x, 3, 5), MULDIV(angle, 360, 256)). c = 0 gives 0. About 100 bytes are added to the program the first time it is used in a segment.",
+  "example": "PRINT MULDIV(300, 200, 100)\nPRINT MULDIV(-7, 3, 2)\nPRINT MULDIV(25000, 3, 5)",
+  "see": [
+   "SHL",
+   "OPERATORS"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "SIN",
+   "COS"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "SIN(angle)",
+   "COS(angle)"
+  ],
+  "description": "Sine and cosine with integers: the angle is in 256ths of a turn (64 = 90 degrees, 128 = 180; only the low 8 bits count, so negative angles and angles above 255 work) and the result is the function times 127, from -127 to 127. Multiply by a radius and shift: x = cx + (r * COS(a)) SHR 7, or use MULDIV. A table of 65 bytes plus about 40 of code is added to the program the first time SIN or COS is used in a segment.",
+  "example": "FOR a = 0 TO 255 STEP 32\n  PRINT a; SIN(a); COS(a)\nNEXT a",
+  "see": [
+   "MULDIV",
+   "SHR"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "SWAP"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "SWAP a, b"
+  ],
+  "description": "Exchanges the values of two integer variables or array elements of 16 bits (SWAP x, y, SWAP v(i), v(j)), also a variable with an element. Strings and arrays of bytes are not accepted.",
+  "example": "a = 5 : b = 9\nSWAP a, b\nPRINT a; b\nDIM v(3)\nv(1) = 1 : v(2) = 2\nSWAP v(1), v(2)\nPRINT v(1); v(2)",
+  "see": [
+   "DIM",
+   "LET"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "UCASE$",
+   "LCASE$"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "UCASE$(s$)",
+   "LCASE$(s$)"
+  ],
+  "description": "A copy of the string with the letters A-Z in capitals (UCASE$) or in lower case (LCASE$). Characters that are not letters are unchanged.",
+  "example": "PRINT UCASE$(\"Hello World 1\")\nPRINT LCASE$(\"Hello World 1\")",
+  "see": [
+   "LEFT$",
+   "INSTR"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "LTRIM$",
+   "RTRIM$"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "LTRIM$(s$)",
+   "RTRIM$(s$)"
+  ],
+  "description": "The string without its leading spaces (LTRIM$) or without its trailing spaces (RTRIM$).",
+  "example": "PRINT \"[\" + LTRIM$(\"  ab  \") + \"]\"\nPRINT \"[\" + RTRIM$(\"  ab  \") + \"]\"",
+  "see": [
+   "MID$",
+   "LEN"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "SQR"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "SQR(n)"
+  ],
+  "description": "Integer square root, rounded down (SQR(10) is 3); a negative value gives 0. About 55 bytes are added to the program the first time it is used in a segment.",
+  "example": "PRINT SQR(144); SQR(15)\nd = SQR(dx * dx + dy * dy)",
+  "see": [
+   "MULDIV",
+   "SIN"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "BIT",
+   "ROL",
+   "ROR"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "BIT(n, b)",
+   "ROL(n, k)",
+   "ROR(n, k)"
+  ],
+  "description": "BIT gives bit b (0 = lowest, taken modulo 16) of the 16-bit value n: 0 or 1. ROL and ROR rotate the 16 bits left or right by k places (modulo 16): the bits that leave on one side come back on the other. For plain shifts see SHL and SHR.",
+  "example": "PRINT BIT(5, 0); BIT(5, 1); BIT(5, 2)\nPRINT ROL(&H8001, 1)\nPRINT ROR(1, 1)",
+  "see": [
+   "SHL",
+   "AND"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "BIN$",
+   "OCT$"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "BIN$(n)",
+   "OCT$(n)"
+  ],
+  "description": "The text of the 16-bit value in binary or in octal, without leading zeros (negative values are shown as 16 bits: BIN$(-1) is sixteen 1, OCT$(-1) is 177777). The counterpart of HEX$.",
+  "example": "PRINT BIN$(10); \" \"; OCT$(64); \" \"; HEX$(255)",
+  "see": [
+   "HEX$",
+   "STR$",
+   "VAL"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "INPUT$"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "INPUT$(n)"
+  ],
+  "description": "Waits until n keys have been pressed (without showing them) and returns them as a string; n is at most 255. Unlike INPUT it does not wait for ENTER.",
+  "example": "PRINT \"Press 3 keys\"\nk$ = INPUT$(3)\nPRINT k$",
+  "see": [
+   "INKEY$",
+   "INPUT"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "SPC"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "SPC(n)"
+  ],
+  "description": "n spaces, the same as SPACE$(n): PRINT \"a\"; SPC(5); \"b\".",
+  "example": "PRINT \"a\"; SPC(5); \"b\"",
+  "see": [
+   "SPACE$"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "ON ERROR",
+   "RESUME",
+   "ERR",
+   "ERROR"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "ON ERROR GOTO label",
+   "ON ERROR GOTO 0",
+   "RESUME label",
+   "ERR",
+   "ERROR n"
+  ],
+  "description": "ON ERROR GOTO label: when a run-time error happens (subscript out of range, division by zero, file not found...) the program does not stop: it goes on at the label, ERR holds the number of the error (MSX-BASIC numbers: 4 out of DATA, 5 illegal function call, 7 out of string space, 9 subscript out of range, 11 division by zero, 13 type mismatch, 52 bad file number, 53 file not found, 54 bad file mode, 55 file already open, 57 disk or I/O error, 62 input past end). The handler ends with RESUME label, which re-enables the trap and continues at the label; an error inside the handler, before RESUME, is fatal. ON ERROR GOTO 0 removes the handler. ERROR n raises the error n by hand (without a handler: Unprintable error). Limits: the statement that failed cannot be repeated (RESUME and RESUME NEXT of MSX-BASIC are not available: choose the label), the SUB or FUNCTION calls in progress are abandoned (execute ON ERROR at the main level) and it is available in .COM and BIN programs, not in cartridges.",
+  "example": "ON ERROR GOTO oops\nDIM a(3)\na(9) = 1\nPRINT \"not here\"\noops:\nPRINT \"error\"; ERR\nRESUME fine\nfine:\nON ERROR GOTO 0\nPRINT \"done\"",
+  "see": [
+   "DIM",
+   "GOTO"
+  ],
+  "availability": "MSX1 and MSX2"
+ },
+ {
+  "names": [
+   "ON STRIG",
+   "ON KEY",
+   "ON SPRITE"
+  ],
+  "category": "Numeric and string functions",
+  "syntax": [
+   "ON STRIG(n) CALL sub",
+   "ON KEY(n) CALL sub",
+   "ON SPRITE CALL sub"
+  ],
+  "description": "Events: the SUB (without parameters) is called when the fire button n (0 = space bar, 1-4 = joystick buttons; see STRIG) goes down, when the function key F1-F5 (n = 1-5) goes down, or when the VDP signals a collision between sprites. Like ON INTERVAL ... CALL the check is made at the end of every loop and while SLEEP waits, and only once for each press (the key has to be released before it counts again); the ON statement must come in the source before the loops that should check it. Several events can be active at the same time (one ON statement for each button or key). In a cartridge the ON statement must be in the fixed segment (file 000). While a handler runs, no other handler is started.",
+  "example": "n = 0\nSUB shot\n  SHARED n\n  n = n + 1\nEND SUB\nON STRIG(0) CALL shot\nFOR i = 1 TO 500 : SLEEP 1 : NEXT i\nPRINT n",
+  "see": [
+   "ON INTERVAL",
+   "STRIG"
   ],
   "availability": "MSX1 and MSX2"
  },
@@ -1842,7 +2076,7 @@
    "  Z80 instructions",
    "__ENDASM"
   ],
-  "description": "An __ASM ... __ENDASM block (each on its own line, upper or lower case) contains documented Z80 code, written as in any assembler. Comments with ;. Local labels name: (also name EQU value). Numbers: decimal, $1F, 0x1F, 1FH, %101, 101B, 'x'; $ is the current address. Directives: DB/DEFB (also strings), DW/DEFW, DS/DEFS. A name that is not a local label is a global BASIC variable (LD HL,(COUNT), LD HL,NOME$) or, in a jump, a BASIC label (JP DONE, JP NZ,DONE). JR and DJNZ only to local labels. Every register can be changed except IX (frame of SUB/FUNCTION) and the stack must be left balanced. The debugger does not stop inside the blocks. It also works in cartridges, in every file of a multi-file cartridge; code that must be always reachable (an interrupt routine) goes in file 000, the fixed segment. OPTION ASM as the first line makes the WHOLE file assembly (an assembler editor): the block ends at the end of the file, or at an optional __ENDASM; there are no BASIC variables or labels, the program starts at the first line and ends when the code runs off the end (or with JP/RET tricks of your own); DOS programs only, not cartridges. Errors: 17 syntax/operand, 18 value or jump out of range, 19 duplicate symbol or missing __ENDASM, 20 QASM.OVL not found.",
+  "description": "An __ASM ... __ENDASM block (each on its own line, upper or lower case) contains documented Z80 code, written as in any assembler. Comments with ;. Local labels name: (also name EQU value). Numbers: decimal, $1F, 0x1F, 1FH, %101, 101B, 'x'; $ is the current address. Directives: DB/DEFB (also strings), DW/DEFW, DS/DEFS. A name that is not a local label is a global BASIC variable (LD HL,(COUNT), LD HL,NOME$) or, in a jump, a BASIC label (JP DONE, JP NZ,DONE). JR and DJNZ only to local labels. Every register can be changed except IX (frame of SUB/FUNCTION) and the stack must be left balanced. The debugger does not stop inside the blocks. It also works in cartridges, in every file of a multi-file cartridge; code that must be always reachable (an interrupt routine) goes in file 000, the fixed segment. OPTION ASM as the first line makes the WHOLE file assembly (an assembler editor): the block ends at the end of the file, or at an optional __ENDASM; there are no BASIC variables or labels, the program starts at the first line and ends when the code runs off the end (or with JP/RET tricks of your own); DOS programs only, not cartridges. Errors: 17 syntax/operand, 18 value or jump out of range, 19 duplicate symbol or missing __ENDASM, 20 overlay (QASM.OVL, LIBX.OVL...) not found.",
   "example": "count = 0\n__ASM\n  ld hl,(count)\n  inc hl\n  ld (count),hl\n__ENDASM\nPRINT count",
   "see": [
    "VARPTR",
@@ -1859,7 +2093,7 @@
   "syntax": [
    "OPTION DEBUG"
   ],
-  "description": "Write OPTION DEBUG in the source and press F5: the program starts stopped at the first statement, in a text screen showing the current line, the global scalar variables with their value and the list of breakpoints. Keys: SPACE (or S, ENTER) runs one statement; R runs to the next breakpoint; B number ENTER sets or clears a breakpoint (ENTER alone = current line, 0 = clear them all); C clears all breakpoints; V next page of variables; E asks for a variable name (local, parameter, global, array element such as V(3) or N$) and shows its value; Q ends the program. Inside a SUB the local variables and parameters appear first with the > prefix. CTRL-STOP while running re-enters the debugger. The program screen stays intact. In cartridges OPTION DEBUG alone follows the lines only; OPTION DEBUG GLOBALS also shows the global variables and OPTION DEBUG ALL the local variables and parameters too (banked cartridges: ASCII8, ASCII16, KONAMI, SCC; the E command is not available). The tables go in the last segment, and the debugger takes about 2 KB of the fixed segment 0, so place OPTION DEBUG after the part of file 000 you do not need to follow: hooks are inserted only from that point and in all the other segments. Normal programs (without OPTION DEBUG) pay nothing.",
+  "description": "Write OPTION DEBUG in the source and press F5: the program starts stopped at the first statement, in a text screen showing the current line, the global scalar variables with their value and the list of breakpoints. Keys: SPACE (or S, ENTER) runs one statement; R runs to the next breakpoint; B number ENTER sets or clears a breakpoint (ENTER alone = current line, 0 = clear them all); C clears all breakpoints; V next page of variables; E asks for a variable name (local, parameter, global, array element such as V(3) or N$) and shows its value; M shows the VRAM of the program (.COM programs): 16 rows of 8 bytes with their ASCII, UP/DOWN scroll one row, LEFT/RIGHT one page, G asks for a hexadecimal address, N P C A S jump to the name, pattern, color, sprite attribute and sprite pattern tables computed from the VDP registers the program had set (shown at the bottom), Q or ESC go back; the screen of the debugger itself is hidden: what you see is the VRAM of your program. Q ends the program. Inside a SUB the local variables and parameters appear first with the > prefix. CTRL-STOP while running re-enters the debugger. The program screen stays intact. In cartridges OPTION DEBUG alone follows the lines only; OPTION DEBUG GLOBALS also shows the global variables and OPTION DEBUG ALL the local variables and parameters too (banked cartridges: ASCII8, ASCII16, KONAMI, SCC; the E command is not available). The tables go in the last segment, and the debugger takes about 2 KB of the fixed segment 0, so place OPTION DEBUG after the part of file 000 you do not need to follow: hooks are inserted only from that point and in all the other segments. Normal programs (without OPTION DEBUG) pay nothing.",
   "example": "OPTION DEBUG\ns = 0\nFOR i = 1 TO 3\n  s = s + i\nNEXT i\nPRINT s",
   "see": [
    "OPTION DEBUG"
@@ -1983,7 +2217,7 @@
   "syntax": [
    "Compiler limits"
   ],
-  "description": "Source about 13.5 KB per file (also in cartridges); program 16 KB; 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (64 in a cartridge; 8 parameters each, 64 in total; at most 64 routines outside the fixed segment); 29 local integers and 256 bytes per local string; 24 nested blocks; names significant to 11 characters; about 590 lines in OPTION NUMBERED; strings of 255 characters; integers from -32768 to 32767; open files: 3.",
+  "description": "Source about 12.6 KB per file (also in cartridges); program 16 KB; 96 labels; 100 variables and arrays; 20 SUB/FUNCTION (64 in a cartridge; 8 parameters each, 64 in total; at most 64 routines outside the fixed segment); 29 local integers and 256 bytes per local string; 24 nested blocks; names significant to 11 characters; about 590 lines in OPTION NUMBERED; strings of 255 characters; integers from -32768 to 32767; open files: 3.",
   "example": null,
   "see": [
    "ERRORS"
@@ -2018,7 +2252,7 @@
   "syntax": [
    "F5, QBC.COM, NAME.COM / NAME.ROM"
   ],
-  "description": "F5 saves the source, starts the QBC.COM compiler which writes NAME.COM, and runs it; at the end of the program you return to the editor. With OPTION TARGET you get a NAME.ROM cartridge instead. Files needed on the disk: SAMPRBAS.COM, QBC.COM, RT.BIN (and RTD.BIN for debugging, QBCR.COM and RTROM.BIN for cartridges, QASM.OVL for __ASM).",
+  "description": "F5 saves the source, starts the QBC.COM compiler which writes NAME.COM, and runs it; at the end of the program you return to the editor. With OPTION TARGET you get a NAME.ROM cartridge instead. Files needed on the disk: SAMPRBAS.COM, QBC.COM, RT.BIN (and RTD.BIN for debugging, QBCR.COM, RTROM.BIN and LIBXR.OVL for cartridges, QBCB.COM, RTBIN.BIN and LIBXB.OVL for BIN programs, QASM.OVL for __ASM, LIBX.OVL for the library functions MIN, MAX, MULDIV, SIN, COS, SQR, BIT, ROL, ROR, UCASE$, LCASE$, LTRIM$, RTRIM$, BIN$, OCT$, INPUT$ and ON STRIG/KEY/SPRITE).",
   "example": null,
   "see": [
    "OPTION TARGET"

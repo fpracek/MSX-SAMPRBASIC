@@ -1,0 +1,31 @@
+' ON ERROR GOTO, RESUME, ERR, ERROR
+ON ERROR GOTO h1
+PRINT "a"
+DIM v(2)
+v(3) = 1
+PRINT "skipped"
+h1:
+PRINT "err"; ERR
+RESUME h2
+h2:
+ON ERROR GOTO h3
+x = 5 \ (ERR - 9)
+PRINT "skipped2"
+h3:
+PRINT "err2"; ERR
+RESUME h4
+h4:
+ON ERROR GOTO h5
+ERROR 42
+PRINT "skipped3"
+h5:
+PRINT "err3"; ERR
+RESUME h6a
+h6a:
+ON ERROR GOTO h6
+OPEN "NOPE.TXT" FOR INPUT AS #1
+PRINT "skipped4"
+h6:
+PRINT "err4"; ERR
+ON ERROR GOTO 0
+PRINT "end"

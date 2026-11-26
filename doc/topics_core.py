@@ -101,10 +101,11 @@ T('SHARED', C, ["SHARED variable {, variable}"],
 
 # ------------------------------------------------------------------ data
 C = 'Data and arrays'
-T('DIM', C, ["DIM name(n) [, name$(m) ...]", "DIM name(n) MAPPER"],
+T('DIM', C, ["DIM name(n) [, name$(m) ...]", "DIM name(n) MAPPER", "DIM name(n) AS BYTE"],
   "Declares arrays of integers or strings with indexes from 0 to n (so n+1 elements). Indexes are checked: out of range the program "
   "stops with an error. `UBOUND(a)` gives the last index. Arrays are passed to SUB and FUNCTION by writing `a()`. With MAPPER (only `.COM` and "
-  "cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements.",
+  "cartridges with a RAM mapper) an integer array lives in the RAM mapper, up to 32768 elements. "
+  "DIM name(n) AS BYTE makes an array of bytes: one byte per element instead of two, so it takes half the memory and is a little faster; each element holds 0-255 (a larger value keeps its low 8 bits, -1 gives 255). Byte arrays can be used everywhere an integer array can, except as a parameter of a SUB/FUNCTION (they cannot be passed) and with MAPPER; UBOUND, VARPTR, READ and SWAP work on them (SWAP only on 16-bit elements).",
   'DIM a(4), n$(2)\nFOR i = 0 TO 4\n  a(i) = i * i\nNEXT i\nn$(1) = "one"\nPRINT a(3); n$(1); UBOUND(a)', ['UBOUND', 'MALLOC'])
 T('UBOUND', C, ["UBOUND(array)"], "Returns the maximum index of an array (even when it is a routine parameter).",
   'DIM v(9)\nPRINT UBOUND(v)', ['DIM'])
@@ -175,6 +176,40 @@ T('HEX$', C, ["HEX$(n)"], "Hexadecimal text of a 16-bit value, in capitals and w
   'PRINT HEX$(255)\nPRINT HEX$(&H1A2)\nPRINT HEX$(-1)', ['STR$', 'VAL'])
 T('INSTR', C, ["INSTR(string, searched)", "INSTR(start, string, searched)"], "Position (1 = first character) of the first occurrence of the searched string, starting at the given position (default 1); 0 if it is not found. The comparison is case sensitive. An empty searched string gives the start position, if it is inside the string.",
   's$ = "hello world"\nPRINT INSTR(s$, "o")\nPRINT INSTR(6, s$, "o")\nPRINT INSTR(s$, "xyz")', ['MID$', 'LEFT$', 'LEN'])
+T(['MIN', 'MAX'], C, ["MIN(a, b)", "MAX(a, b)"], "The smaller or the larger of two 16-bit signed values. The routine is added to the program (about 20 bytes) the first time it is used in a segment. MIN and MAX followed by a parenthesis are functions: a variable called MIN or MAX (without parenthesis) still works.",
+  'PRINT MIN(3, 5); MAX(-4, -9)\nx = MAX(0, MIN(x, 255))', ['ABS', 'SGN'])
+T('MULDIV', C, ["MULDIV(a, b, c)"], "a * b / c computed with a 32-bit intermediate product, signed, truncated toward zero: no overflow in the multiplication as long as the result fits 16 bits. Use it for fixed-point and proportions (`MULDIV(x, 3, 5)`, `MULDIV(angle, 360, 256)`). c = 0 gives 0. About 100 bytes are added to the program the first time it is used in a segment.",
+  'PRINT MULDIV(300, 200, 100)\nPRINT MULDIV(-7, 3, 2)\nPRINT MULDIV(25000, 3, 5)', ['SHL', 'OPERATORS'])
+T(['SIN', 'COS'], C, ["SIN(angle)", "COS(angle)"], "Sine and cosine with integers: the angle is in 256ths of a turn (64 = 90 degrees, 128 = 180; only the low 8 bits count, so negative angles and angles above 255 work) and the result is the function times 127, from -127 to 127. Multiply by a radius and shift: `x = cx + (r * COS(a)) SHR 7`, or use MULDIV. A table of 65 bytes plus about 40 of code is added to the program the first time SIN or COS is used in a segment.",
+  'FOR a = 0 TO 255 STEP 32\n  PRINT a; SIN(a); COS(a)\nNEXT a', ['MULDIV', 'SHR'])
+T('SWAP', C, ["SWAP a, b"], "Exchanges the values of two integer variables or array elements of 16 bits (`SWAP x, y`, `SWAP v(i), v(j)`), also a variable with an element. Strings and arrays of bytes are not accepted.",
+  'a = 5 : b = 9\nSWAP a, b\nPRINT a; b\nDIM v(3)\nv(1) = 1 : v(2) = 2\nSWAP v(1), v(2)\nPRINT v(1); v(2)', ['DIM', 'LET'])
+T(['UCASE$', 'LCASE$'], C, ["UCASE$(s$)", "LCASE$(s$)"], "A copy of the string with the letters A-Z in capitals (UCASE$) or in lower case (LCASE$). Characters that are not letters are unchanged.",
+  'PRINT UCASE$("Hello World 1")\nPRINT LCASE$("Hello World 1")', ['LEFT$', 'INSTR'])
+T(['LTRIM$', 'RTRIM$'], C, ["LTRIM$(s$)", "RTRIM$(s$)"], "The string without its leading spaces (LTRIM$) or without its trailing spaces (RTRIM$).",
+  'PRINT "[" + LTRIM$("  ab  ") + "]"\nPRINT "[" + RTRIM$("  ab  ") + "]"', ['MID$', 'LEN'])
+T('SQR', C, ["SQR(n)"], "Integer square root, rounded down (SQR(10) is 3); a negative value gives 0. About 55 bytes are added to the program the first time it is used in a segment.",
+  'PRINT SQR(144); SQR(15)\nd = SQR(dx * dx + dy * dy)', ['MULDIV', 'SIN'])
+T(['BIT', 'ROL', 'ROR'], C, ["BIT(n, b)", "ROL(n, k)", "ROR(n, k)"], "BIT gives bit b (0 = lowest, taken modulo 16) of the 16-bit value n: 0 or 1. ROL and ROR rotate the 16 bits left or right by k places (modulo 16): the bits that leave on one side come back on the other. For plain shifts see SHL and SHR.",
+  'PRINT BIT(5, 0); BIT(5, 1); BIT(5, 2)\nPRINT ROL(&H8001, 1)\nPRINT ROR(1, 1)', ['SHL', 'AND'])
+T(['BIN$', 'OCT$'], C, ["BIN$(n)", "OCT$(n)"], "The text of the 16-bit value in binary or in octal, without leading zeros (negative values are shown as 16 bits: BIN$(-1) is sixteen 1, OCT$(-1) is 177777). The counterpart of HEX$.",
+  'PRINT BIN$(10); " "; OCT$(64); " "; HEX$(255)', ['HEX$', 'STR$', 'VAL'])
+T('INPUT$', C, ["INPUT$(n)"], "Waits until n keys have been pressed (without showing them) and returns them as a string; n is at most 255. Unlike INPUT it does not wait for ENTER.",
+  'PRINT "Press 3 keys"\nk$ = INPUT$(3)\nPRINT k$', ['INKEY$', 'INPUT'])
+T('SPC', C, ["SPC(n)"], "n spaces, the same as SPACE$(n): `PRINT \"a\"; SPC(5); \"b\"`.", 'PRINT "a"; SPC(5); "b"', ['SPACE$'])
+T(['ON ERROR', 'RESUME', 'ERR', 'ERROR'], C, ["ON ERROR GOTO label", "ON ERROR GOTO 0", "RESUME label", "ERR", "ERROR n"],
+  "ON ERROR GOTO label: when a run-time error happens (subscript out of range, division by zero, file not found...) the program does not stop: it goes on at the label, ERR holds the number of the error "
+  "(MSX-BASIC numbers: 4 out of DATA, 5 illegal function call, 7 out of string space, 9 subscript out of range, 11 division by zero, 13 type mismatch, 52 bad file number, 53 file not found, "
+  "54 bad file mode, 55 file already open, 57 disk or I/O error, 62 input past end). The handler ends with RESUME label, which re-enables the trap and continues at the label; an error inside the handler, before RESUME, is fatal. "
+  "ON ERROR GOTO 0 removes the handler. ERROR n raises the error n by hand (without a handler: Unprintable error). Limits: the statement that failed cannot be repeated (RESUME and RESUME NEXT of MSX-BASIC are not available: choose the label), "
+  "the SUB or FUNCTION calls in progress are abandoned (execute ON ERROR at the main level) and it is available in .COM and BIN programs, not in cartridges.",
+  'ON ERROR GOTO oops\nDIM a(3)\na(9) = 1\nPRINT "not here"\noops:\nPRINT "error"; ERR\nRESUME fine\nfine:\nON ERROR GOTO 0\nPRINT "done"', ['DIM', 'GOTO'])
+T(['ON STRIG', 'ON KEY', 'ON SPRITE'], C, ["ON STRIG(n) CALL sub", "ON KEY(n) CALL sub", "ON SPRITE CALL sub"],
+  "Events: the SUB (without parameters) is called when the fire button n (0 = space bar, 1-4 = joystick buttons; see STRIG) goes down, when the function key F1-F5 (n = 1-5) goes down, or when the VDP signals "
+  "a collision between sprites. Like ON INTERVAL ... CALL the check is made at the end of every loop and while SLEEP waits, and only once for each press (the key has to be released before it counts again); "
+  "the ON statement must come in the source before the loops that should check it. Several events can be active at the same time (one ON statement for each button or key). In a cartridge the ON statement must be in the fixed segment (file 000). "
+  "While a handler runs, no other handler is started.",
+  'n = 0\nSUB shot\n  SHARED n\n  n = n + 1\nEND SUB\nON STRIG(0) CALL shot\nFOR i = 1 TO 500 : SLEEP 1 : NEXT i\nPRINT n', ['ON INTERVAL', 'STRIG'])
 T(['ON INTERVAL', 'INTERVAL'], C, ["ON INTERVAL frames CALL sub", "ON INTERVAL frames ISR sub", "INTERVAL ON", "INTERVAL OFF"],
   "Runs a SUB (without parameters) every given number of video frames (50 or 60 per second). Nothing runs until INTERVAL ON, and INTERVAL OFF stops it. Two flavours. "
   "CALL: the SUB is run between statements, at the end of every loop (FOR/NEXT, WHILE/WEND, DO/LOOP, backward GOTO) and while SLEEP waits; it is safe, it can use everything, but it is as late as the loop that "

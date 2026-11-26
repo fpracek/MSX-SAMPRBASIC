@@ -20,6 +20,8 @@ shutil.copy(os.path.join(BUILD, 'rt.bin'), os.path.join(DISK, 'RT.BIN'))
 shutil.copy(os.path.join(BUILD, 'rtrom.bin'), os.path.join(DISK, 'RTROM.BIN'))
 shutil.copy(os.path.join(BUILD, 'rtd.bin'), os.path.join(DISK, 'RTD.BIN'))
 shutil.copy(os.path.join(BUILD, 'qasm.ovl'), os.path.join(DISK, 'QASM.OVL'))
+shutil.copy(os.path.join(BUILD, 'libx.ovl'), os.path.join(DISK, 'LIBX.OVL'))
+shutil.copy(os.path.join(BUILD, 'libxr.ovl'), os.path.join(DISK, 'LIBXR.OVL'))
 shutil.copy(os.path.join(BUILD, 'rtromd.bin'), os.path.join(DISK, 'RTROMD.BIN'))
 src = open(os.path.join(HERE, 'dtests', name + '.bas')).read()
 open(os.path.join(DISK, name.upper() + '.BAS'), 'wb').write(src.replace('\n', '\r\n').encode('latin-1'))
@@ -75,6 +77,9 @@ for l in open(os.path.join(HERE, 'dtests', name + '.keys')):
     elif txt.startswith('SAMP'):
         lines.append('set S {}; after time %.1f {samp 60}' % t)
         lines.append('after time %.1f {sampdump "' % (t + 1.5) + BUILD.replace(chr(92), '/') + '/' + name + '_samp' + txt[4:] + '.txt"}')
+    elif txt.startswith('KEY '):                    # KEY row mask: a key of the keyboard matrix (cursor keys: row 8, left 10h, up 20h, down 40h, right 80h)
+        k = txt.split()
+        lines.append('after time %.1f {keymatrixdown %s %s; after time 0.2 {keymatrixup %s %s}}' % (t, k[1], k[2], k[1], k[2]))
     elif txt.startswith('DUMP'):
         lines.append('after time %.1f {dump %s_%s}' % (t, name, txt.split()[1]))
     else:

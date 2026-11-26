@@ -138,6 +138,23 @@ export class MsxAgent {
     return Buffer.from(hex.trim(), "hex");
   }
 
+  /** Read `len` bytes of a debuggable of openMSX ("VRAM", "memory", "VDP regs", "VDP palette"...). */
+  async readDev(dev: string, addr: number, len: number): Promise<Buffer> {
+    if (len <= 0) return Buffer.alloc(0);
+    const hex = await this.send(`binary scan [debug read_block {${dev}} ${addr} ${len}] H* h; set h`);
+    return Buffer.from(hex.trim(), "hex");
+  }
+
+  async writeDev(dev: string, addr: number, data: Buffer): Promise<void> {
+    if (data.length === 0) return;
+    await this.send(`debug write_block {${dev}} ${addr} [binary format H* ${data.toString("hex")}]`);
+  }
+
+  /** Size in bytes of a debuggable. */
+  async devSize(dev: string): Promise<number> {
+    return parseInt((await this.send(`debug size {${dev}}`)).trim(), 10);
+  }
+
   async reg(name: string): Promise<number> {
     return parseInt((await this.send(`reg ${name}`)).trim(), 10);
   }

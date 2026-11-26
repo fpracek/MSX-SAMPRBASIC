@@ -471,7 +471,12 @@ t_bp:    db "BREAKPOINTS:",0
 t_ask:   db "BREAKPOINT LINE (0=CLEAR)? ",0
 t_nov:   db "NO VARIABLE TABLE",0
 t_h1:    db "SPACE=STEP R=RUN B=BREAK C=CLEAR",0
+        IFDEF ROMMODE
 t_h2:    db "E=VAR V=NEXT Q=QUIT CTRL-STOP=BREAK",0
+        ELSE
+t_h2:    db "E=VAR V=NEXT M=VRAM Q=QUIT",0
+t_h3:    db "CTRL-STOP=BREAK",0
+        ENDIF
 t_qask:  db "VARIABLE? ",0
 t_qnf:   db "NOT FOUND",0
 t_qrng:  db "INDEX OUT OF RANGE",0
@@ -509,7 +514,7 @@ dbg_draw:
         pop bc
         inc c
         ld a,c
-        cp 18
+        cp 19
         jr nz,.bl
         call dbg_vars
         call dbg_lclr
@@ -551,7 +556,16 @@ dbg_draw:
         ld hl,t_h2
         call dbg_cat
         ld a,23
+        IFDEF ROMMODE
         jp dbg_row
+        ELSE
+        call dbg_row
+        call dbg_lclr
+        ld hl,t_h3
+        call dbg_cat
+        ld a,21
+        jp dbg_row
+        ENDIF
 
         IFDEF ROMMODE
 dbg_desc:                       ; -> HL = address of the variable table (0: none), (ix+D_TB) = its bank; IX = DBGP
@@ -728,7 +742,15 @@ dbg_vline:                      ; IY = record (name +0, suffix +11), HL = value 
         ld a,(iy+11)
         cp '$'
         jr z,.str
-        ld a,(hl)
+        ld a,(iy+15)            ; element of an array of bytes (bit 14 set, bit 15 clear)
+        and 0C0h
+        cp 40h
+        jr nz,.int
+        ld l,(hl)
+        ld h,0
+        call dbg_udec
+        jr .put
+.int:   ld a,(hl)
         inc hl
         ld h,(hl)
         ld l,a
@@ -950,7 +972,15 @@ dbg_ui:
         jr nz,.ne
         call dbg_query
         jp .draw
-.ne:    cp 'Q'
+.ne:
+        IFNDEF ROMMODE
+        cp 'M'
+        jr nz,.nm
+        call dbg_mview
+        jp .draw
+.nm:
+        ENDIF
+        cp 'Q'
         jr nz,.k
         call dbg_leave
         jp rt_end
@@ -962,3 +992,6 @@ dbg_ui:
         jp dbg_leave
 
         INCLUDE "dbgq.inc"
+        IFNDEF ROMMODE
+        INCLUDE "dbgm.inc"
+        ENDIF
