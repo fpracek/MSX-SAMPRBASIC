@@ -161,9 +161,116 @@ startup_load:
         ld hl,(errline)
         ld a,h
         or l
-        ret z
+        jp z,pos_load           ; back from a run: the cursor goes where it was before F5
         call goto_line          ; return from a compile error: row + message
         jp err_message
+
+; ---------------------------------------------------------------- cursor position across F5
+; F5 leaves the editor: SAMPR.POS (17 bytes: 8.3 name of the file, cursor row, column, first visible row) remembers where the cursor was;
+; the next start of the editor on the same file (back from the run, or later) puts it back. Errors are ignored (read-only disk...).
+POSBUF  equ iobuf
+POSKEY  equ iobuf+64
+pos_mkfcb:                      ; fcb = SAMPR.POS
+        ld hl,fcb
+        ld de,fcb+1
+        ld bc,36
+        ld (hl),0
+        ldir
+        ld hl,s_pos
+        ld de,fcb+1
+        ld bc,11
+        ldir
+        ret
+s_pos:  db "SAMPR   POS"
+
+pos_save:
+        call mk_fcb
+        ld hl,fcb+1
+        ld de,POSBUF
+        ld bc,11
+        ldir
+        ld hl,(curline)
+        ld (POSBUF+11),hl
+        call cur_col
+        ld (POSBUF+13),hl
+        ld hl,(topline)
+        ld (POSBUF+15),hl
+        call pos_mkfcb
+        ld de,fcb
+        ld c,F_DEL
+        call BDOS               ; the error (no file yet) is ignored
+        call pos_mkfcb
+        ld de,fcb
+        ld c,F_MAKE
+        call BDOS
+        or a
+        ret nz
+        call fcb_rec1
+        ld de,POSBUF
+        ld c,F_DMA
+        call BDOS
+        ld de,fcb
+        ld hl,17
+        ld c,F_BWR
+        call BDOS
+        ld de,fcb
+        ld c,F_CLOSE
+        jp BDOS
+
+pos_load:
+        call mk_fcb
+        ld hl,fcb+1
+        ld de,POSKEY
+        ld bc,11
+        ldir
+        call pos_mkfcb
+        ld de,fcb
+        ld c,F_OPEN
+        call BDOS
+        or a
+        ret nz
+        call fcb_rec1
+        ld de,POSBUF
+        ld c,F_DMA
+        call BDOS
+        ld de,fcb
+        ld hl,17
+        ld c,F_BRD
+        call BDOS
+        ld de,fcb
+        ld c,F_CLOSE
+        call BDOS
+        ld hl,POSBUF
+        ld de,POSKEY
+        ld b,11
+.c:     ld a,(de)
+        cp (hl)
+        ret nz                  ; the position is of another file
+        inc hl
+        inc de
+        djnz .c
+        ld hl,(POSBUF+11)
+        call goto_line          ; row (stops at the end of the text if the file is shorter now)
+.col:   ld hl,(POSBUF+13)
+        ld a,h
+        or l
+        jr z,.top
+        dec hl
+        ld (POSBUF+13),hl
+        ld hl,(cur)
+        ld de,(len)
+        or a
+        sbc hl,de
+        jr nc,.top              ; end of the text
+        ld hl,(cur)
+        call getb
+        cp LF
+        jr z,.top               ; the line is shorter now
+        call key_right
+        jr .col
+.top:   ld hl,(POSBUF+15)
+        call set_topline
+        jp ensure_visible
 
 mk_fcb:                         ; fname -> fcb (8.3 uppercase, optional drive "A:")
         ld hl,fcb
@@ -1474,7 +1581,8 @@ k_run:
         ld hl,s_bas
         ld bc,5
         ldir
-.save:  ld a,(modified)
+.save:  call pos_save           ; the cursor comes back here when the program ends
+        ld a,(modified)
         or a
         jr nz,.dosave           ; text changed: it must be saved
         ld a,(onfile)

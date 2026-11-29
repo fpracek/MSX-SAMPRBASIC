@@ -52,7 +52,7 @@ KWBLINK equ 010h               ; R#13
 MPAD    equ 12                  ; GTPAD: 12 = mouse porta 1 (16 = porta 2)
 
         IFDEF COM
-BUF     equ 3F80h               ; gap buffer: 3F80h-BFFFh (TPA, pagine 0-2)
+BUF     equ 4080h               ; gap buffer: 4080h-BFFFh (TPA, pagine 0-2)
 UNDO    equ RAMB+0460h          ; undo log: C460h-CFFFh
 UNDOSZ  equ 0BA0h
 CLIP    equ UNDO+UNDOSZ         ; clipboard: D000h up to (0006h)-0300h
