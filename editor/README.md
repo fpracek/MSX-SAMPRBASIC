@@ -199,3 +199,5 @@ remain on MSX2. The `.COM` (with DOS) has not yet been tried on MSX1: in openMSX
   compiler or the program, i.e. with the `+` or `E` marker, CHDIR to `SPBPROJ`), `set_proj` (F5: `SPBPROJ` = current directory), `cd_home` (before
   loading QBC.COM: CHDIR to `SPBHOME`, which is the startup directory if not already set). `BUF equ 3F00h` (text buffer of about 24 KB).
 - Testing: `eseg.py`, `edir.py` (DOS 2: path, compilation from the tools, return to the folder), `ebrowse.py`, `emenu.py`.
+
+- **Mouse detection at start-up (Nov 2026)**: with nothing plugged into joystick port 1 the BIOS (GTPAD/GTTRIG) of a real MSX returns continuous movement and pressed buttons, so the pointer ran to the bottom-right corner and held the down arrow of the vertical scrollbar: the text scrolled by itself as soon as the file had two lines. `mouse_init` now samples the port for 24 frames; a mouse at rest gives zeros, a port active in at least 12 of them is not a mouse and `mnone` is set (the mouse is then ignored until the editor is restarted). `BUF` of the .COM moved from 3F00h to 3F80h to make room.

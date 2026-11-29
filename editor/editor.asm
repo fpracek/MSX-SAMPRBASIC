@@ -52,7 +52,7 @@ KWBLINK equ 010h               ; R#13
 MPAD    equ 12                  ; GTPAD: 12 = mouse porta 1 (16 = porta 2)
 
         IFDEF COM
-BUF     equ 3F00h               ; gap buffer: 3A00h-BFFFh (TPA, pagine 0-2)
+BUF     equ 3F80h               ; gap buffer: 3F80h-BFFFh (TPA, pagine 0-2)
 UNDO    equ RAMB+0460h          ; undo log: C460h-CFFFh
 UNDOSZ  equ 0BA0h
 CLIP    equ UNDO+UNDOSZ         ; clipboard: D000h up to (0006h)-0300h
@@ -133,6 +133,7 @@ rbtn    equ RAMB+0029h
 tmpb    equ RAMB+002Ah
 tmpc    equ RAMB+002Bh
 tmpd    equ RAMB+002Ch
+mnone   equ RAMB+002Dh              ; b  1 = no mouse: the BIOS returned continuous activity at start-up (nothing plugged in)
 rp      equ RAMB+002Eh              ; w
 rrow    equ RAMB+0030h
 reof    equ RAMB+0031h
@@ -4222,13 +4223,45 @@ mouse_init:
         ld (mcx),a
         ld a,12
         ld (mcy),a
+        xor a
+        ld (mnone),a
+        ld (tmpc),a
+        ld b,24                 ; is there a mouse? The BIOS reads a floating port as continuous movement or pressed buttons:
+.d:     push bc                 ; a mouse at rest gives zeros, so a port that is active in half of 24 frames is not a mouse
+        halt
+        call mouse_read
+        ld a,(rdx)
+        ld b,a
+        ld a,(rdy)
+        or b
+        ld b,a
+        ld a,(rbtn)
+        or b
+        pop bc
+        jr z,.q
+        ld hl,tmpc
+        inc (hl)
+.q:     djnz .d
+        ld a,(tmpc)
+        cp 12
+        ret c
+        ld a,1
+        ld (mnone),a
         ret
 
 mouse_read:                     ; fills rdx, rdy (signed), rbtn (bit0 left, bit1 right)
         ld a,(mmode)
         or a
         jr nz,.test
-        ld a,1
+        ld a,(mnone)
+        or a
+        jr z,.bios
+        xor a                   ; no mouse: nothing to read
+        ld (rdx),a
+        ld (rdy),a
+        ld (rbtn),a
+        ret
+.bios:  ld a,1
         BIOS GTTRIG
         and 1
         ld (tmpb),a
